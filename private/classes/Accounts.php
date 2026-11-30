@@ -310,7 +310,7 @@ final class Accounts
             $errors[] = 'Email must be at most 255 characters.';
         } elseif (!self::isValidEmailFormat($email)) {
             $errors[] = 'Email must be a valid format.';
-        } elseif ($this->taken('email', $email, $id) || $this->taken('username', $email, $id)) {
+        } elseif ($this->identifierTaken($email, $id)) {
             $errors[] = $id === self::NEW_ACCOUNT
                 ? 'That email already belongs to an account. Log in or reset your password.'
                 : 'That email already belongs to another account.';
@@ -322,19 +322,19 @@ final class Accounts
             $errors[] = 'Username cannot be blank.';
         } elseif ($length < 8 || $length > 255) {
             $errors[] = 'Username must be between 8 and 255 characters.';
-        } elseif ($this->taken('username', $username, $id) || $this->taken('email', $username, $id)) {
+        } elseif ($this->identifierTaken($username, $id)) {
             $errors[] = 'That username is taken. Try another.';
         }
         return $errors;
     }
 
-    /** Whether an account other than $id has $value in $column; any account for NEW_ACCOUNT. */
-    private function taken(string $column, string $value, ?int $id): bool
+    /** Whether an account other than $id uses $value as its email or username; any account for NEW_ACCOUNT. */
+    private function identifierTaken(string $value, ?int $id): bool
     {
         if ($id === self::NEW_ACCOUNT) {
-            return (bool) $this->rows("SELECT id FROM users WHERE $column = ?", 's', [$value]);
+            return (bool) $this->rows('SELECT id FROM users WHERE email = ? OR username = ?', 'ss', [$value, $value]);
         }
-        return (bool) $this->rows("SELECT id FROM users WHERE $column = ? AND id <> ?", 'si', [$value, $id]);
+        return (bool) $this->rows('SELECT id FROM users WHERE (email = ? OR username = ?) AND id <> ?', 'ssi', [$value, $value, $id]);
     }
 
     /** Every password rule $password and its confirmation break. */
