@@ -26,8 +26,9 @@ final class AccountInvalid extends InvalidArgumentException
  *
  * A profile needs a first and last name of 2 to 255 characters, a valid
  * email of at most 255 characters and a username of 8 to 255 characters;
- * no two accounts share an email or a username, though saving an account's
- * own unchanged is fine. A password must have at least 12 characters, with
+ * usernames and emails share one namespace, so no account's email or
+ * username matches another account's email or username, though saving an
+ * account's own unchanged is fine. A password must have at least 12 characters, with
  * an uppercase letter, a lowercase letter, a number and a symbol, and a
  * matching confirmation. Invalid input throws
  * AccountInvalid with every problem, and nothing is written.
@@ -65,14 +66,16 @@ final class Accounts
      */
     public function logIn(string $usernameOrEmail, string $password): ?array
     {
-        $row = $this->rows(
-            'SELECT ' . self::COLUMNS . ', hashed_password FROM users WHERE username = ? OR email = ? ORDER BY username = ? DESC LIMIT 1',
+        $rows = $this->rows(
+            'SELECT ' . self::COLUMNS . ', hashed_password FROM users WHERE username = ? OR email = ? ORDER BY username = ? DESC, id ASC',
             'sss', [$usernameOrEmail, $usernameOrEmail, $usernameOrEmail]
-        )[0] ?? null;
-        if ($row === null || !password_verify($password, (string) $row['hashed_password'])) {
-            return null;
+        );
+        foreach ($rows as $row) {
+            if (password_verify($password, (string) $row['hashed_password'])) {
+                return $this->account($row);
+            }
         }
-        return $this->account($row);
+        return null;
     }
 
     /**
@@ -307,7 +310,7 @@ final class Accounts
             $errors[] = 'Email must be at most 255 characters.';
         } elseif (!self::isValidEmailFormat($email)) {
             $errors[] = 'Email must be a valid format.';
-        } elseif ($this->taken('email', $email, $id)) {
+        } elseif ($this->identifierTaken($email, $id)) {
             $errors[] = $id === self::NEW_ACCOUNT
                 ? 'That email already belongs to an account. Log in or reset your password.'
                 : 'That email already belongs to another account.';
@@ -319,19 +322,19 @@ final class Accounts
             $errors[] = 'Username cannot be blank.';
         } elseif ($length < 8 || $length > 255) {
             $errors[] = 'Username must be between 8 and 255 characters.';
-        } elseif ($this->taken('username', $username, $id)) {
+        } elseif ($this->identifierTaken($username, $id)) {
             $errors[] = 'That username is taken. Try another.';
         }
         return $errors;
     }
 
-    /** Whether an account other than $id has $value in $column; any account for NEW_ACCOUNT. */
-    private function taken(string $column, string $value, ?int $id): bool
+    /** Whether an account other than $id uses $value as its email or username; any account for NEW_ACCOUNT. */
+    private function identifierTaken(string $value, ?int $id): bool
     {
         if ($id === self::NEW_ACCOUNT) {
-            return (bool) $this->rows("SELECT id FROM users WHERE $column = ?", 's', [$value]);
+            return (bool) $this->rows('SELECT id FROM users WHERE email = ? OR username = ?', 'ss', [$value, $value]);
         }
-        return (bool) $this->rows("SELECT id FROM users WHERE $column = ? AND id <> ?", 'si', [$value, $id]);
+        return (bool) $this->rows('SELECT id FROM users WHERE (email = ? OR username = ?) AND id <> ?', 'ssi', [$value, $value, $id]);
     }
 
     /** Every password rule $password and its confirmation break. */

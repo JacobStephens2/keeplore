@@ -67,9 +67,9 @@ final class AccountsTest extends TestCase
         } while ($this->db->more_results() && $this->db->next_result());
     }
 
-    private function giveAccount(int $id, string $email, string $username): void
+    private function giveAccount(int $id, string $email, string $username, string $password = self::OLD_PASSWORD): void
     {
-        $hash = password_hash(self::OLD_PASSWORD, PASSWORD_BCRYPT);
+        $hash = password_hash($password, PASSWORD_BCRYPT);
         $stmt = $this->db->prepare(
             "UPDATE users SET first_name = 'Sam', last_name = 'Lee', email = ?, username = ?, hashed_password = ? WHERE id = ?"
         );
@@ -346,6 +346,19 @@ final class AccountsTest extends TestCase
         $this->assertNull($this->accounts()->logIn('', ''));
     }
 
+    public function test_log_in_checks_every_account_matching_the_identifier(): void
+    {
+        // A legacy collision profile validation now prevents: one account's
+        // username is the other account's email.
+        $this->giveAccount(1, 'owner@keeplore.app', 'shared@keeplore.app', 'Owner-password-1');
+        $this->giveAccount(2, 'shared@keeplore.app', 'otherusername', 'Other-password-2');
+
+        $this->assertSame(1, $this->accounts()->logIn('shared@keeplore.app', 'Owner-password-1')['id']);
+        $this->assertSame(2, $this->accounts()->logIn('shared@keeplore.app', 'Other-password-2')['id']);
+        $this->assertNull($this->accounts()->logIn('shared@keeplore.app', self::NEW_PASSWORD));
+        $this->assertNull($this->accounts()->logIn('nobody@keeplore.app', 'Owner-password-1'));
+    }
+
     public function test_register_creates_an_account_that_can_log_in(): void
     {
         $account = $this->accounts()->register(self::registration([
@@ -474,6 +487,30 @@ final class AccountsTest extends TestCase
         $this->assertSame(2, $this->accountCount());
     }
 
+    public function test_register_refuses_a_username_matching_another_accounts_email(): void
+    {
+        $invalid = $this->invalid(fn () => $this->accounts()->register(self::registration([
+            'username' => 'owner@keeplore.app',
+        ])));
+
+        $this->assertSame(['That username is taken. Try another.'], $invalid->errors);
+        $this->assertSame(2, $this->accountCount());
+        $this->assertSame([], $this->mailer->sent);
+    }
+
+    public function test_register_refuses_an_email_matching_another_accounts_username(): void
+    {
+        $this->giveAccount(2, 'other+tag@keeplore.app', 'shared@keeplore.app');
+
+        $invalid = $this->invalid(fn () => $this->accounts()->register(self::registration([
+            'email' => 'shared@keeplore.app',
+        ])));
+
+        $this->assertSame(['That email already belongs to an account. Log in or reset your password.'], $invalid->errors);
+        $this->assertSame(2, $this->accountCount());
+        $this->assertSame([], $this->mailer->sent);
+    }
+
     private static function profileChanges(array $changes = []): array
     {
         return $changes + [
@@ -513,6 +550,46 @@ final class AccountsTest extends TestCase
         $this->assertSame('Ada Byron', $account['name']);
         $this->assertSame('owner@keeplore.app', $account['email']);
         $this->assertSame('ownerusername', $account['username']);
+        $this->assertSame($account, $this->accounts()->find(1));
+    }
+
+    public function test_update_profile_refuses_a_username_matching_another_accounts_email(): void
+    {
+        $before = $this->accounts()->find(1);
+
+        $invalid = $this->invalid(fn () => $this->accounts()->updateProfile(1, self::profileChanges([
+            'username' => 'other+tag@keeplore.app',
+        ])));
+
+        $this->assertSame(['That username is taken. Try another.'], $invalid->errors);
+        $this->assertSame($before, $this->accounts()->find(1));
+    }
+
+    public function test_update_profile_refuses_an_email_matching_another_accounts_username(): void
+    {
+        $this->giveAccount(2, 'other+tag@keeplore.app', 'shared@keeplore.app');
+        $before = $this->accounts()->find(1);
+
+        $invalid = $this->invalid(fn () => $this->accounts()->updateProfile(1, self::profileChanges([
+            'email' => 'shared@keeplore.app',
+        ])));
+
+        $this->assertSame(['That email already belongs to another account.'], $invalid->errors);
+        $this->assertSame($before, $this->accounts()->find(1));
+    }
+
+    public function test_update_profile_keeps_an_own_username_matching_its_own_email(): void
+    {
+        $this->giveAccount(1, 'owner@keeplore.app', 'owner@keeplore.app');
+
+        $account = $this->accounts()->updateProfile(1, self::profileChanges([
+            'email' => 'owner@keeplore.app',
+            'username' => 'owner@keeplore.app',
+        ]));
+
+        $this->assertSame('Ada Byron', $account['name']);
+        $this->assertSame('owner@keeplore.app', $account['email']);
+        $this->assertSame('owner@keeplore.app', $account['username']);
         $this->assertSame($account, $this->accounts()->find(1));
     }
 
