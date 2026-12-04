@@ -6,30 +6,22 @@
   require_login();
 
   $formProcessingFile = 'record-new.php';
+  $record_use = new RecordUse($db, (int) $_SESSION['user_id']);
 
   if(is_post_request()) {
 
     $is_ajax = strtolower($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'xmlhttprequest';
-    emit_record_use_response((new RecordUse($db, (int) $_SESSION['user_id']))->submit($_POST, $is_ajax));
+    emit_record_use_response($record_use->submit($_POST, $is_ajax));
 
   }
 
-  $artifact_id = null;
-  $artifact_name = null;
-  if (isset($_GET['artifact_id'])) {
-    $prefill = (new Items($db, (int) $_SESSION['user_id']))->find((int) $_GET['artifact_id']);
-    if ($prefill !== null) {
-      $artifact_id = $prefill['id'];
-      $artifact_name = $prefill['Title'];
-    }
-  }
-
-  $form = record_use_form($_SESSION['record_use_group'] ?? null, isset($_GET['again']), [
-    'people' => [['id' => (int) $_SESSION['player_id'], 'name' => (string) $_SESSION['FullName']]],
-    'useDate' => app_today(),
-    'Note' => (new Uses($db, (int) $_SESSION['user_id']))->lastSetting()
-      ?? (new Preferences($db, (int) $_SESSION['user_id']))->get()['default_setting'],
-  ]);
+  $form = $record_use->form(
+    isset($_SESSION['player_id']) ? (int) $_SESSION['player_id'] : null,
+    (string) ($_SESSION['FullName'] ?? ''),
+    isset($_GET['artifact_id']) ? (int) $_GET['artifact_id'] : null,
+    $_SESSION['record_use_group'] ?? null,
+    isset($_GET['again'])
+  );
 
   include(SHARED_PATH . '/header.php'); 
 ?>
@@ -54,11 +46,11 @@
     <div class="record-use-top">
       <input type="submit" value="Submit">
 
-      <?php if ($form['offerGroup'] !== null) { ?>
+      <?php if ($form['offerPeople'] !== null) { ?>
         <a class="secondary-link record-again" href="<?php echo $formProcessingFile; ?>?again=1">
           Record another use with this group
         </a>
-        <span class="record-again-names"><?php echo h(implode(', ', array_column($form['offerGroup']['people'], 'name'))); ?></span>
+        <span class="record-again-names"><?php echo h(implode(', ', array_column($form['offerPeople'], 'name'))); ?></span>
       <?php } ?>
     </div>
 
@@ -71,11 +63,11 @@
     <input type="search" 
       id="SearchTitles" 
       name="artifact[name]" 
-      value="<?php echo h($artifact_name ?? ''); ?>"
+      value="<?php echo h($form['item']['name'] ?? ''); ?>"
       data-userid="<?php echo $_SESSION['user_id']; ?>"
     >
     <input type="hidden" id="SearchTitleSubmission" name="artifact[id]" 
-      value="<?php echo h($artifact_id ?? ''); ?>"
+      value="<?php echo h($form['item']['id'] ?? ''); ?>"
     >
     <div class="searchResults" style="display: none;">
       <ul class="searchResults" style="margin-top: 0;"></ul>
@@ -137,7 +129,7 @@
       <div>
         <label for="date">Date</label>
         <input type="date" name="useDate" id="date" 
-          value="<?php echo h($form['useDate']); ?>"
+          value="<?php echo h($form['date']); ?>"
         >
       </div>
       <div>
@@ -152,7 +144,7 @@
     <input type="text" 
       name="Note" 
       id="Note"
-      value="<?php echo h($form['Note']); ?>"
+      value="<?php echo h($form['setting']); ?>"
     >
 
     <label for="NotesTwo">Notes</label>

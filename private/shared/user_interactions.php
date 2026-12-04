@@ -3,18 +3,13 @@
   $player_id = (int) $id;
   $user_id_int = (int) $user_id;
   $player_full_name = $person['name'];
-  $participants = record_use_participants(
-    $player_id,
-    $player_full_name,
-    (int) ($_SESSION['player_id'] ?? 0),
-    (string) ($_SESSION['FullName'] ?? '')
+  $record_use_form = (new RecordUse($db, $user_id_int))->formWithPerson(
+    isset($_SESSION['player_id']) ? (int) $_SESSION['player_id'] : null,
+    (string) ($_SESSION['FullName'] ?? ''),
+    $person
   );
-  $record_use_items = (new Items($db, $user_id_int))->list();
-  $record_use_date = app_today();
-  $uses = new Uses($db, $user_id_int);
-  $record_use_setting = $uses->lastSetting() ?? (new Preferences($db, $user_id_int))->get()['default_setting'];
 
-  $interactions = $uses->all(['person_id' => $player_id]);
+  $interactions = (new Uses($db, $user_id_int))->all(['person_id' => $player_id]);
   $most_used_items = rank_items_by_player_uses($interactions);
 ?>
 <section id="uses">
@@ -53,13 +48,13 @@
     <?php echo csrf_input(); ?>
     <h3>Record a use with <?php echo h($player_full_name); ?></h3>
     <p class="record-use-people">People: <?php
-      echo h(implode(' and ', array_column($participants, 'name')));
+      echo h(implode(' and ', array_column($record_use_form['people'], 'name')));
     ?></p>
     <input type="hidden" name="return_to" value="user-edit">
     <input type="hidden" name="return_player_id" value="<?php echo h($id); ?>">
-    <?php foreach ($participants as $index => $person) { ?>
-      <input type="hidden" name="user[<?php echo (int) $index; ?>][id]" value="<?php echo h((string) $person['id']); ?>">
-      <input type="hidden" name="user[<?php echo (int) $index; ?>][name]" value="<?php echo h($person['name']); ?>">
+    <?php foreach ($record_use_form['people'] as $index => $participant) { ?>
+      <input type="hidden" name="user[<?php echo (int) $index; ?>][id]" value="<?php echo h((string) $participant['id']); ?>">
+      <input type="hidden" name="user[<?php echo (int) $index; ?>][name]" value="<?php echo h($participant['name']); ?>">
     <?php } ?>
 
     <div class="record-use-search">
@@ -76,16 +71,16 @@
         <ul id="record-use-artifact-results-list" class="searchResults"></ul>
       </div>
       <script type="application/json" id="record-use-item-options"><?php echo json_encode(
-        array_map(static fn($item) => ['id' => (int) $item['id'], 'label' => $item['Title']], $record_use_items),
+        $record_use_form['items'],
         JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE
       ); ?></script>
     </div>
 
     <label for="record-use-date">Date</label>
-    <input type="date" name="useDate" id="record-use-date" value="<?php echo h($record_use_date); ?>" required>
+    <input type="date" name="useDate" id="record-use-date" value="<?php echo h($record_use_form['date']); ?>" required>
 
     <label for="record-use-setting">Setting</label>
-    <input type="text" name="Note" id="record-use-setting" value="<?php echo h($record_use_setting); ?>">
+    <input type="text" name="Note" id="record-use-setting" value="<?php echo h($record_use_form['setting']); ?>">
 
     <label for="record-use-notes">Notes</label>
     <textarea name="NotesTwo" id="record-use-notes" rows="3"></textarea>

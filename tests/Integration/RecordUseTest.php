@@ -2,13 +2,17 @@
 
 namespace Tests\Integration;
 
+use DOMDocument;
+use DOMXPath;
 use RecordUse;
 use Uses;
 use Tests\Support\LocalPhpServer;
+use Tests\Support\LocalUiRoute;
 
 require_once __DIR__ . '/MySqlTestCase.php';
 require_once PRIVATE_PATH . '/record_use.php';
 require_once __DIR__ . '/../Support/LocalPhpServer.php';
+require_once __DIR__ . '/../Support/LocalUiRoute.php';
 
 final class RecordUseTest extends MySqlTestCase
 {
@@ -52,6 +56,229 @@ final class RecordUseTest extends MySqlTestCase
             'NotesTwo' => 'Close game',
             'useCount' => '2',
         ], $changes);
+    }
+
+    public function test_the_fresh_form_prefills_an_owned_item_and_uses_the_last_recorded_setting_by_id(): void
+    {
+        $this->db->query("UPDATE users SET default_setting = 'Library' WHERE id = 1");
+        $this->db->query("INSERT INTO uses (artifact_id, user_id, use_date, note) VALUES
+            (10, 1, '2026-10-01', 'Home'), (10, 1, '2026-09-10', 'Cafe'), (20, 2, '2026-10-02', 'Office')");
+        $before = $this->uses->all();
+
+        $this->assertSame([
+            'people' => [['id' => 101, 'name' => 'Jo Smith']],
+            'date' => '2026-10-03',
+            'setting' => 'Cafe',
+            'offerPeople' => null,
+            'item' => ['id' => 10, 'name' => 'Catan'],
+        ], $this->recordUse->form(101, 'Jo Smith', 10));
+        $this->assertSame($before, $this->uses->all());
+    }
+
+    public function test_a_fresh_form_distinguishes_empty_null_and_missing_settings_and_inaccessible_items(): void
+    {
+        $this->db->query("UPDATE users SET default_setting = 'Library' WHERE id = 1");
+        $this->db->query("INSERT INTO uses (artifact_id, user_id, use_date, note) VALUES (10, 1, '2026-10-01', '')");
+
+        $form = $this->recordUse->form(null, 'Jo Smith', 20);
+        $this->assertSame([['id' => null, 'name' => 'Jo Smith']], $form['people']);
+        $this->assertSame('', $form['setting']);
+        $this->assertNull($form['item']);
+
+        $this->db->query('UPDATE uses SET note = NULL WHERE user_id = 1');
+        $form = $this->recordUse->form(null, 'Jo Smith', 999);
+        $this->assertSame('Library', $form['setting']);
+        $this->assertNull($form['item']);
+
+        $this->db->query('DELETE FROM uses WHERE user_id = 1');
+        $this->assertSame('Library', $this->recordUse->form(null, 'Jo Smith')['setting']);
+    }
+
+    public function test_the_full_form_offers_a_saved_use_group_until_it_is_reopened(): void
+    {
+        $this->db->query("UPDATE uses SET note = 'Home' WHERE user_id = 1");
+        $group = [
+            'people' => [['id' => 100, 'name' => 'Sam Lee'], ['id' => 101, 'name' => 'Jo Smith']],
+            'useDate' => '2026-10-02',
+            'Note' => 'Cabin',
+            'savedOn' => '2026-10-03',
+        ];
+        $fresh = $this->recordUse->form(101, 'Jo Smith', 10, $group);
+        $this->assertSame([['id' => 101, 'name' => 'Jo Smith']], $fresh['people']);
+        $this->assertSame('2026-10-03', $fresh['date']);
+        $this->assertSame('Home', $fresh['setting']);
+        $this->assertSame($group['people'], $fresh['offerPeople']);
+
+        $this->assertSame([
+            'people' => $group['people'],
+            'date' => '2026-10-02',
+            'setting' => 'Cabin',
+            'offerPeople' => null,
+            'item' => ['id' => 10, 'name' => 'Catan'],
+        ], $this->recordUse->form(101, 'Jo Smith', 10, $group, true));
+
+        foreach ([null, ['people' => []] + $group] as $ineligible) {
+            $this->assertSame(
+                array_replace($fresh, ['offerPeople' => null]),
+                $this->recordUse->form(101, 'Jo Smith', 10, $ineligible, true)
+            );
+        }
+    }
+
+    public function test_a_reopened_use_group_only_reuses_a_nonempty_date_saved_on_the_app_day(): void
+    {
+        $group = ['people' => [['id' => 100, 'name' => 'Sam Lee']], 'useDate' => '2026-10-02'];
+        foreach ([$group, ['savedOn' => '2026-10-02'] + $group,
+            ['savedOn' => '2026-10-03', 'useDate' => ''] + $group] as $saved) {
+            $form = $this->recordUse->form(101, 'Jo Smith', null, $saved, true);
+
+            $this->assertSame($group['people'], $form['people']);
+            $this->assertSame('2026-10-03', $form['date']);
+            $this->assertSame('', $form['setting']);
+            $this->assertNull($form['offerPeople']);
+        }
+    }
+
+    public function test_the_form_with_a_person_starts_with_that_person_and_lists_only_owned_items_in_order(): void
+    {
+        $this->db->query("UPDATE users SET default_setting = 'Library' WHERE id = 1");
+        $this->db->query("UPDATE uses SET note = '' WHERE user_id = 1");
+        $editedPerson = ['id' => 100, 'name' => 'Sam Lee', 'first_name' => 'Sam'];
+
+        $form = $this->recordUse->formWithPerson(101, 'Jo Smith', $editedPerson);
+        $this->assertSame([
+            'people' => [['id' => 100, 'name' => 'Sam Lee'], ['id' => 101, 'name' => 'Jo Smith']],
+            'date' => '2026-10-03',
+            'setting' => '',
+            'items' => [
+                ['id' => 12, 'label' => 'Arrival'],
+                ['id' => 11, 'label' => 'Azul'],
+                ['id' => 10, 'label' => 'Catan'],
+                ['id' => 13, 'label' => 'Former possession'],
+            ],
+        ], $form);
+
+        $this->db->query('UPDATE uses SET note = NULL WHERE user_id = 1');
+        foreach ([100, null, 0, -1] as $id) {
+            $form = $this->recordUse->formWithPerson($id, 'Account name', $editedPerson);
+            $this->assertSame([['id' => 100, 'name' => 'Sam Lee']], $form['people']);
+            $this->assertSame('Library', $form['setting']);
+        }
+    }
+
+    public function test_the_full_record_use_route_prefills_the_item_and_renders_the_saved_group_when_asked(): void
+    {
+        $this->db->query("UPDATE games SET Title = 'Catan & Friends' WHERE id = 10");
+        $this->db->query("UPDATE uses SET note = 'Coffee & Cake' WHERE user_id = 1");
+        $route = '/uses/record-new.php';
+        $form = '//form[contains(@class, "record-use-page")]';
+
+        $this->withFormRoute($route, function (LocalPhpServer $server) use ($route, $form): void {
+            $headers = ['Cookie: PHPSESSID=recorduseform'];
+            $fresh = $this->renderedPage($server, $route . '?artifact_id=10suffix', $headers);
+            $this->assertSame('record-new.php', $fresh->evaluate('string(' . $form . '/@action)'));
+            $this->assertSame([
+                'csrf_token' => 'fixture-token',
+                'artifact[name]' => 'Catan & Friends', 'artifact[id]' => '10',
+                'user[0][name]' => 'Jo Smith', 'user[0][id]' => '101',
+                'useDate' => app_today(), 'useCount' => '1', 'Note' => 'Coffee & Cake', 'NotesTwo' => '',
+            ], $this->postedFields($fresh, $form));
+            $this->assertSame('record-new.php?again=1', $fresh->evaluate('string(//a[@class="secondary-link record-again"]/@href)'));
+            $this->assertSame('Sam & Lee', $fresh->evaluate('string(//span[@class="record-again-names"])'));
+
+            foreach (['again=0', 'again'] as $again) {
+                $reopened = $this->renderedPage($server, $route . '?artifact_id=20&' . $again, $headers);
+                $this->assertSame([
+                    'csrf_token' => 'fixture-token',
+                    'artifact[name]' => '', 'artifact[id]' => '',
+                    'user[0][name]' => 'Sam & Lee', 'user[0][id]' => '100',
+                    'useDate' => '2026-10-02', 'useCount' => '1', 'Note' => 'Home & Garden', 'NotesTwo' => '',
+                ], $this->postedFields($reopened, $form));
+                $this->assertSame(0.0, $reopened->evaluate('count(//span[@class="record-again-names"])'));
+            }
+
+            $unmarked = $this->renderedPage($server, $route, [
+                'Cookie: PHPSESSID=recorduseunmarked', 'X-Test-Unmarked: yes',
+            ]);
+            $fields = $this->postedFields($unmarked, $form);
+            $this->assertSame('0', $fields['user[0][id]']);
+            $this->assertSame('Jo Smith', $fields['user[0][name]']);
+        });
+    }
+
+    public function test_the_edit_user_route_posts_fresh_values_and_offers_the_owners_items(): void
+    {
+        $this->db->query("UPDATE users SET default_setting = 'Library' WHERE id = 1");
+        $this->db->query("UPDATE uses SET note = '' WHERE user_id = 1");
+        $route = '/users/edit.php';
+        $form = '//form[@id="record-use-form"]';
+
+        $this->withFormRoute($route, function (LocalPhpServer $server) use ($route, $form): void {
+            $page = $this->renderedPage($server, $route . '?id=100&again=1');
+            $this->assertSame('/uses/record-new.php', $page->evaluate('string(' . $form . '/@action)'));
+            $this->assertSame([
+                'csrf_token' => 'fixture-token', 'return_to' => 'user-edit', 'return_player_id' => '100',
+                'user[0][id]' => '100', 'user[0][name]' => 'Sam Lee',
+                'user[1][id]' => '101', 'user[1][name]' => 'Jo Smith',
+                'artifact[name]' => '', 'artifact[id]' => '',
+                'useDate' => app_today(), 'Note' => '', 'NotesTwo' => '',
+            ], $this->postedFields($page, $form));
+            $this->assertSame('People: Sam Lee and Jo Smith', $page->evaluate('normalize-space(//p[@class="record-use-people"])'));
+            $this->assertSame([
+                ['id' => 12, 'label' => 'Arrival'],
+                ['id' => 11, 'label' => 'Azul'],
+                ['id' => 10, 'label' => 'Catan'],
+                ['id' => 13, 'label' => 'Former possession'],
+            ], json_decode($page->evaluate('string(//script[@id="record-use-item-options"])'), true));
+        });
+    }
+
+    private function withFormRoute(string $route, callable $exercise): void
+    {
+        $this->db->query('ALTER TABLE players ADD G VARCHAR(255), ADD birth_year INT, ADD represents_user_id INT');
+        $session = <<<'PHP'
+            <?php
+            // A session without a marked Person re-reads its Account during login checks.
+            foreach (['SMTP_HOST', 'SMTP_USER', 'SMTP_PASS', 'SMTP_FROM_EMAIL', 'APP_NAME', 'DEV_EMAIL', 'DEV_NAME'] as $name) {
+                define($name, '');
+            }
+            define('SMTP_PORT', 587);
+            session_start();
+            if (!isset($_SESSION['user_id'])) {
+                $_SESSION = [
+                    'user_id' => 1, 'user_group' => 1, 'logged_in' => true, 'username' => 'jo',
+                    'player_id' => isset($_SERVER['HTTP_X_TEST_UNMARKED']) ? null : 101,
+                    'FullName' => 'Jo Smith', 'csrf_token' => 'fixture-token',
+                    'record_use_group' => [
+                        'people' => [['id' => 100, 'name' => 'Sam & Lee']],
+                        'useDate' => '2026-10-02', 'Note' => 'Home & Garden',
+                        'savedOn' => (new DateTimeImmutable('now', new DateTimeZone('America/New_York')))->format('Y-m-d'),
+                    ],
+                ];
+            }
+            session_write_close();
+            PHP;
+        LocalUiRoute::run($route, $this->db, $session, $exercise);
+    }
+
+    private function renderedPage(LocalPhpServer $server, string $path, array $headers = []): DOMXPath
+    {
+        $response = $server->request($path, $headers);
+        $this->assertSame(200, $response['status'], $response['body']);
+        $document = new DOMDocument();
+        $document->loadHTML($response['body'], LIBXML_NOERROR | LIBXML_NOWARNING);
+        return new DOMXPath($document);
+    }
+
+    private function postedFields(DOMXPath $page, string $form): array
+    {
+        $fields = [];
+        foreach ($page->query($form . '//*[@name]') as $field) {
+            $fields[$field->getAttribute('name')] = $field->tagName === 'textarea'
+                ? $field->textContent
+                : $field->getAttribute('value');
+        }
+        return $fields;
     }
 
     public function test_plain_submit_records_uses_and_answers_with_the_message_and_use_group(): void
