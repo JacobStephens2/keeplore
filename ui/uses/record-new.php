@@ -16,8 +16,7 @@
   }
 
   $form = $record_use->form(
-    isset($_SESSION['player_id']) ? (int) $_SESSION['player_id'] : null,
-    (string) ($_SESSION['FullName'] ?? ''),
+    session_person($_SESSION),
     isset($_GET['artifact_id']) ? (int) $_GET['artifact_id'] : null,
     $_SESSION['record_use_group'] ?? null,
     isset($_GET['again'])

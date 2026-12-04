@@ -4,6 +4,7 @@ namespace Tests\Integration;
 
 use PHPUnit\Framework\TestCase;
 
+require_once PRIVATE_PATH . '/auth_functions.php';
 require_once PRIVATE_PATH . '/record_use.php';
 
 /**

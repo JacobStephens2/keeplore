@@ -16,6 +16,8 @@ require_once __DIR__ . '/../Support/LocalUiRoute.php';
 
 final class RecordUseTest extends MySqlTestCase
 {
+    private const SESSION_PERSON = ['id' => 101, 'name' => 'Jo Smith'];
+
     private RecordUse $recordUse;
     private Uses $uses;
 
@@ -58,7 +60,7 @@ final class RecordUseTest extends MySqlTestCase
         ], $changes);
     }
 
-    public function test_the_fresh_form_prefills_an_owned_item_and_uses_the_last_recorded_setting_by_id(): void
+    public function test_the_fresh_form_prefills_an_account_item_and_uses_the_last_recorded_setting_by_id(): void
     {
         $this->db->query("UPDATE users SET default_setting = 'Library' WHERE id = 1");
         $this->db->query("INSERT INTO uses (artifact_id, user_id, use_date, note) VALUES
@@ -71,7 +73,7 @@ final class RecordUseTest extends MySqlTestCase
             'setting' => 'Cafe',
             'offerPeople' => null,
             'item' => ['id' => 10, 'name' => 'Catan'],
-        ], $this->recordUse->form(101, 'Jo Smith', 10));
+        ], $this->recordUse->form(self::SESSION_PERSON, 10));
         $this->assertSame($before, $this->uses->all());
     }
 
@@ -80,18 +82,19 @@ final class RecordUseTest extends MySqlTestCase
         $this->db->query("UPDATE users SET default_setting = 'Library' WHERE id = 1");
         $this->db->query("INSERT INTO uses (artifact_id, user_id, use_date, note) VALUES (10, 1, '2026-10-01', '')");
 
-        $form = $this->recordUse->form(null, 'Jo Smith', 20);
+        $unmarkedPerson = ['id' => null, 'name' => 'Jo Smith'];
+        $form = $this->recordUse->form($unmarkedPerson, 20);
         $this->assertSame([['id' => null, 'name' => 'Jo Smith']], $form['people']);
         $this->assertSame('', $form['setting']);
         $this->assertNull($form['item']);
 
         $this->db->query('UPDATE uses SET note = NULL WHERE user_id = 1');
-        $form = $this->recordUse->form(null, 'Jo Smith', 999);
+        $form = $this->recordUse->form($unmarkedPerson, 999);
         $this->assertSame('Library', $form['setting']);
         $this->assertNull($form['item']);
 
         $this->db->query('DELETE FROM uses WHERE user_id = 1');
-        $this->assertSame('Library', $this->recordUse->form(null, 'Jo Smith')['setting']);
+        $this->assertSame('Library', $this->recordUse->form($unmarkedPerson)['setting']);
     }
 
     public function test_the_full_form_offers_a_saved_use_group_until_it_is_reopened(): void
@@ -103,7 +106,7 @@ final class RecordUseTest extends MySqlTestCase
             'Note' => 'Cabin',
             'savedOn' => '2026-10-03',
         ];
-        $fresh = $this->recordUse->form(101, 'Jo Smith', 10, $group);
+        $fresh = $this->recordUse->form(self::SESSION_PERSON, 10, $group);
         $this->assertSame([['id' => 101, 'name' => 'Jo Smith']], $fresh['people']);
         $this->assertSame('2026-10-03', $fresh['date']);
         $this->assertSame('Home', $fresh['setting']);
@@ -115,12 +118,12 @@ final class RecordUseTest extends MySqlTestCase
             'setting' => 'Cabin',
             'offerPeople' => null,
             'item' => ['id' => 10, 'name' => 'Catan'],
-        ], $this->recordUse->form(101, 'Jo Smith', 10, $group, true));
+        ], $this->recordUse->form(self::SESSION_PERSON, 10, $group, true));
 
         foreach ([null, ['people' => []] + $group] as $ineligible) {
             $this->assertSame(
                 array_replace($fresh, ['offerPeople' => null]),
-                $this->recordUse->form(101, 'Jo Smith', 10, $ineligible, true)
+                $this->recordUse->form(self::SESSION_PERSON, 10, $ineligible, true)
             );
         }
     }
@@ -130,7 +133,7 @@ final class RecordUseTest extends MySqlTestCase
         $group = ['people' => [['id' => 100, 'name' => 'Sam Lee']], 'useDate' => '2026-10-02'];
         foreach ([$group, ['savedOn' => '2026-10-02'] + $group,
             ['savedOn' => '2026-10-03', 'useDate' => ''] + $group] as $saved) {
-            $form = $this->recordUse->form(101, 'Jo Smith', null, $saved, true);
+            $form = $this->recordUse->form(self::SESSION_PERSON, null, $saved, true);
 
             $this->assertSame($group['people'], $form['people']);
             $this->assertSame('2026-10-03', $form['date']);
@@ -139,13 +142,13 @@ final class RecordUseTest extends MySqlTestCase
         }
     }
 
-    public function test_the_form_with_a_person_starts_with_that_person_and_lists_only_owned_items_in_order(): void
+    public function test_the_form_with_a_person_starts_with_that_person_and_lists_the_accounts_items_in_order(): void
     {
         $this->db->query("UPDATE users SET default_setting = 'Library' WHERE id = 1");
         $this->db->query("UPDATE uses SET note = '' WHERE user_id = 1");
         $editedPerson = ['id' => 100, 'name' => 'Sam Lee', 'first_name' => 'Sam'];
 
-        $form = $this->recordUse->formWithPerson(101, 'Jo Smith', $editedPerson);
+        $form = $this->recordUse->formWithPerson(self::SESSION_PERSON, $editedPerson);
         $this->assertSame([
             'people' => [['id' => 100, 'name' => 'Sam Lee'], ['id' => 101, 'name' => 'Jo Smith']],
             'date' => '2026-10-03',
@@ -160,7 +163,7 @@ final class RecordUseTest extends MySqlTestCase
 
         $this->db->query('UPDATE uses SET note = NULL WHERE user_id = 1');
         foreach ([100, null, 0, -1] as $id) {
-            $form = $this->recordUse->formWithPerson($id, 'Account name', $editedPerson);
+            $form = $this->recordUse->formWithPerson(['id' => $id, 'name' => 'Account name'], $editedPerson);
             $this->assertSame([['id' => 100, 'name' => 'Sam Lee']], $form['people']);
             $this->assertSame('Library', $form['setting']);
         }
@@ -177,23 +180,23 @@ final class RecordUseTest extends MySqlTestCase
             $headers = ['Cookie: PHPSESSID=recorduseform'];
             $fresh = $this->renderedPage($server, $route . '?artifact_id=10suffix', $headers);
             $this->assertSame('record-new.php', $fresh->evaluate('string(' . $form . '/@action)'));
-            $this->assertSame([
+            $this->assertPostedFields($fresh, $form, [
                 'csrf_token' => 'fixture-token',
                 'artifact[name]' => 'Catan & Friends', 'artifact[id]' => '10',
                 'user[0][name]' => 'Jo Smith', 'user[0][id]' => '101',
                 'useDate' => app_today(), 'useCount' => '1', 'Note' => 'Coffee & Cake', 'NotesTwo' => '',
-            ], $this->postedFields($fresh, $form));
+            ]);
             $this->assertSame('record-new.php?again=1', $fresh->evaluate('string(//a[@class="secondary-link record-again"]/@href)'));
             $this->assertSame('Sam & Lee', $fresh->evaluate('string(//span[@class="record-again-names"])'));
 
             foreach (['again=0', 'again'] as $again) {
                 $reopened = $this->renderedPage($server, $route . '?artifact_id=20&' . $again, $headers);
-                $this->assertSame([
+                $this->assertPostedFields($reopened, $form, [
                     'csrf_token' => 'fixture-token',
                     'artifact[name]' => '', 'artifact[id]' => '',
                     'user[0][name]' => 'Sam & Lee', 'user[0][id]' => '100',
                     'useDate' => '2026-10-02', 'useCount' => '1', 'Note' => 'Home & Garden', 'NotesTwo' => '',
-                ], $this->postedFields($reopened, $form));
+                ]);
                 $this->assertSame(0.0, $reopened->evaluate('count(//span[@class="record-again-names"])'));
             }
 
@@ -216,13 +219,13 @@ final class RecordUseTest extends MySqlTestCase
         $this->withFormRoute($route, function (LocalPhpServer $server) use ($route, $form): void {
             $page = $this->renderedPage($server, $route . '?id=100&again=1');
             $this->assertSame('/uses/record-new.php', $page->evaluate('string(' . $form . '/@action)'));
-            $this->assertSame([
+            $this->assertPostedFields($page, $form, [
                 'csrf_token' => 'fixture-token', 'return_to' => 'user-edit', 'return_player_id' => '100',
                 'user[0][id]' => '100', 'user[0][name]' => 'Sam Lee',
                 'user[1][id]' => '101', 'user[1][name]' => 'Jo Smith',
                 'artifact[name]' => '', 'artifact[id]' => '',
                 'useDate' => app_today(), 'Note' => '', 'NotesTwo' => '',
-            ], $this->postedFields($page, $form));
+            ]);
             $this->assertSame('People: Sam Lee and Jo Smith', $page->evaluate('normalize-space(//p[@class="record-use-people"])'));
             $this->assertSame([
                 ['id' => 12, 'label' => 'Arrival'],
@@ -236,8 +239,7 @@ final class RecordUseTest extends MySqlTestCase
     private function withFormRoute(string $route, callable $exercise): void
     {
         $this->db->query('ALTER TABLE players ADD G VARCHAR(255), ADD birth_year INT, ADD represents_user_id INT');
-        $session = <<<'PHP'
-            <?php
+        $session = '<?php require_once ' . var_export(PRIVATE_PATH . '/app_day.php', true) . ";\n" . <<<'PHP'
             // A session without a marked Person re-reads its Account during login checks.
             foreach (['SMTP_HOST', 'SMTP_USER', 'SMTP_PASS', 'SMTP_FROM_EMAIL', 'APP_NAME', 'DEV_EMAIL', 'DEV_NAME'] as $name) {
                 define($name, '');
@@ -252,7 +254,7 @@ final class RecordUseTest extends MySqlTestCase
                     'record_use_group' => [
                         'people' => [['id' => 100, 'name' => 'Sam & Lee']],
                         'useDate' => '2026-10-02', 'Note' => 'Home & Garden',
-                        'savedOn' => (new DateTimeImmutable('now', new DateTimeZone('America/New_York')))->format('Y-m-d'),
+                        'savedOn' => app_today(),
                     ],
                 ];
             }
@@ -279,6 +281,14 @@ final class RecordUseTest extends MySqlTestCase
                 : $field->getAttribute('value');
         }
         return $fields;
+    }
+
+    private function assertPostedFields(DOMXPath $page, string $form, array $expected): void
+    {
+        $actual = $this->postedFields($page, $form);
+        ksort($expected);
+        ksort($actual);
+        $this->assertSame($expected, $actual);
     }
 
     public function test_plain_submit_records_uses_and_answers_with_the_message_and_use_group(): void

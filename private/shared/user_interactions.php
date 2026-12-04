@@ -4,8 +4,7 @@
   $user_id_int = (int) $user_id;
   $player_full_name = $person['name'];
   $record_use_form = (new RecordUse($db, $user_id_int))->formWithPerson(
-    isset($_SESSION['player_id']) ? (int) $_SESSION['player_id'] : null,
-    (string) ($_SESSION['FullName'] ?? ''),
+    session_person($_SESSION),
     $person
   );
 

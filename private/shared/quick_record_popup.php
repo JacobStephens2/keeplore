@@ -10,10 +10,7 @@
  * the App day, on data-app-day, fixed when this popup is rendered.
  */
 $quick_record_user_id = (int) $user_id;
-$quick_record_form = (new RecordUse($db, $quick_record_user_id))->form(
-  isset($_SESSION['player_id']) ? (int) $_SESSION['player_id'] : null,
-  (string) ($_SESSION['FullName'] ?? '')
-);
+$quick_record_form = (new RecordUse($db, $quick_record_user_id))->form(session_person($_SESSION));
 $quick_record_person = $quick_record_form['people'][0];
 ?>
 <div id="record-modal" class="modal" hidden aria-hidden="true"

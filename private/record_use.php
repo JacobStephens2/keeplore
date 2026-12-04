@@ -29,18 +29,17 @@ final class RecordUse
      * Starting values for Record Use, or for the popup when only the session Person is supplied.
      * $group is the saved Use group returned by submit. $again means the caller asked to reopen it.
      *
+     * @param array{id: ?int, name: string} $sessionPerson
      * @return array{people: array, date: string, setting: string, offerPeople: ?array, item: ?array{id: int, name: string}}
      */
     public function form(
-        ?int $sessionPersonId,
-        string $sessionPersonName,
+        array $sessionPerson,
         ?int $itemId = null,
         ?array $group = null,
         bool $again = false
     ): array {
-        $people = [['id' => $sessionPersonId, 'name' => $sessionPersonName]];
         $item = $itemId === null ? null : (new Items($this->db, $this->userId))->find($itemId);
-        return $this->formForGroup($people, $group, $again) + [
+        return $this->formForGroup([$sessionPerson], $group, $again) + [
             'item' => $item === null ? null : ['id' => (int) $item['id'], 'name' => $item['Title']],
         ];
     }
@@ -48,14 +47,15 @@ final class RecordUse
     /**
      * Fresh values for Edit User, with the loaded Person first and Item options in Items order.
      *
+     * @param array{id: ?int, name: string} $sessionPerson
      * @param array{id: int, name: string} $person Already scoped to this owner by People.
      * @return array{people: array, date: string, setting: string, items: list<array{id: int, label: string}>}
      */
-    public function formWithPerson(?int $sessionPersonId, string $sessionPersonName, array $person): array
+    public function formWithPerson(array $sessionPerson, array $person): array
     {
         $people = [['id' => $person['id'], 'name' => $person['name']]];
-        if ($sessionPersonId > 0 && $sessionPersonId !== $person['id']) {
-            $people[] = ['id' => $sessionPersonId, 'name' => $sessionPersonName];
+        if ($sessionPerson['id'] > 0 && $sessionPerson['id'] !== $person['id']) {
+            $people[] = $sessionPerson;
         }
 
         $form = $this->freshForm($people);
