@@ -4,6 +4,9 @@ namespace Tests\Integration;
 
 use PHPUnit\Framework\TestCase;
 
+require_once PRIVATE_PATH . '/auth_functions.php';
+require_once PRIVATE_PATH . '/record_use.php';
+
 /**
  * Seam: the Quick record popup partial, rendered for owner 1 from $db and
  * $user_id. The fixture gives owner 1 one use with no Setting.
@@ -31,9 +34,6 @@ final class QuickRecordPopupTest extends TestCase
         $this->db->select_db($this->databaseName);
         $this->db->set_charset('utf8mb4');
         $this->runSql(file_get_contents(__DIR__ . '/fixtures/proposals.sql'));
-        require_once PRIVATE_PATH . '/classes/Uses.php';
-        require_once PRIVATE_PATH . '/classes/Preferences.php';
-        require_once PRIVATE_PATH . '/app_day.php';
         if (!defined('API_ORIGIN')) {
             define('API_ORIGIN', 'api.example.test');
         }
@@ -57,6 +57,7 @@ final class QuickRecordPopupTest extends TestCase
         $this->assertStringContainsString('name="artifact[name]"', $html);
         $this->assertStringContainsString('name="user[0][id]" id="record-modal-owner-id" value="3"', $html);
         $this->assertStringContainsString('name="user[0][name]" value="Jo Owner"', $html);
+        $this->assertStringContainsString('class="modal-user-name">Jo Owner</span>', $html);
         $this->assertStringContainsString('name="useDate"', $html);
         $this->assertStringContainsString('name="Note"', $html);
         $this->assertStringContainsString('name="NotesTwo"', $html);
@@ -88,6 +89,36 @@ final class QuickRecordPopupTest extends TestCase
     public function test_the_setting_is_empty_with_neither(): void
     {
         $this->assertSame('', $this->setting($this->render()));
+    }
+
+    public function test_the_popup_starts_fresh_even_with_a_saved_group(): void
+    {
+        $_SESSION['record_use_group'] = $group = [
+            'people' => [['id' => 100, 'name' => 'Sam Lee']],
+            'useDate' => '2026-10-02', 'Note' => 'Cabin', 'savedOn' => app_today(),
+        ];
+        $this->db->query("UPDATE users SET default_setting = 'Library' WHERE id = 1");
+        $this->db->query("UPDATE uses SET note = '' WHERE user_id = 1");
+
+        $html = $this->render();
+
+        $this->assertSame('', $this->setting($html));
+        $this->assertStringContainsString('class="modal-user-name">Jo Owner</span>', $html);
+        $this->assertSame($group, $_SESSION['record_use_group']);
+    }
+
+    public function test_the_popup_renders_an_empty_id_for_an_unmarked_person(): void
+    {
+        unset($_SESSION['player_id']);
+        $html = $this->render();
+        $this->assertStringContainsString('id="record-modal-owner-id" value=""', $html);
+        $this->assertStringContainsString('class="modal-user-name">Jo Owner</span>', $html);
+
+        $_SESSION['FullName'] = '';
+        $html = $this->render();
+        $this->assertStringContainsString('id="record-modal-owner-id" value=""', $html);
+        $this->assertStringContainsString('name="user[0][name]" value=""', $html);
+        $this->assertStringContainsString('class="modal-user-name">Me</span>', $html);
     }
 
     public function test_the_popup_carries_the_app_day(): void

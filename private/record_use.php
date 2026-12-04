@@ -1,20 +1,21 @@
 <?php
 
 /**
- * Record Use submission and shared form helpers.
+ * Record Use form reads, submission, and shared input mapping.
  *
  * Record Use, Quick record, Edit User, Edit Use, and the HTTP record share
  * record_use_input() for the Item, date, Setting, notes, and People. The
- * browser submit owns saving, the answer and remembered Use group. The
- * Setting a new use opens with is the Uses module's lastSetting(), falling
- * back to the default Setting Preference.
+ * browser workflow owns starting form values, submission answers, and the
+ * remembered Use group.
  */
 
 require_once __DIR__ . '/classes/Uses.php';
 require_once __DIR__ . '/classes/UseByQueue.php';
+require_once __DIR__ . '/classes/Items.php';
+require_once __DIR__ . '/classes/Preferences.php';
 require_once __DIR__ . '/app_day.php';
 
-/** The browser Record Use save and answer workflow, scoped to its trusted owner. */
+/** The browser Record Use workflow, scoped to its trusted owner. */
 final class RecordUse
 {
     private string $today;
@@ -22,6 +23,75 @@ final class RecordUse
     public function __construct(private mysqli $db, private int $userId, ?string $today = null)
     {
         $this->today = $today ?? app_today();
+    }
+
+    /**
+     * Starting values for Record Use, or for the popup when only the session Person is supplied.
+     * $group is the saved Use group returned by submit. $again means the caller asked to reopen it.
+     *
+     * @param array{id: ?int, name: string} $sessionPerson
+     * @return array{people: array, date: string, setting: string, offerPeople: ?array, item: ?array{id: int, name: string}}
+     */
+    public function form(
+        array $sessionPerson,
+        ?int $itemId = null,
+        ?array $group = null,
+        bool $again = false
+    ): array {
+        $item = $itemId === null ? null : (new Items($this->db, $this->userId))->find($itemId);
+        return $this->formForGroup([$sessionPerson], $group, $again) + [
+            'item' => $item === null ? null : ['id' => (int) $item['id'], 'name' => $item['Title']],
+        ];
+    }
+
+    /**
+     * Fresh values for Edit User, with the loaded Person first and Item options in Items order.
+     *
+     * @param array{id: ?int, name: string} $sessionPerson
+     * @param array{id: int, name: string} $person Already scoped to this owner by People.
+     * @return array{people: array, date: string, setting: string, items: list<array{id: int, label: string}>}
+     */
+    public function formWithPerson(array $sessionPerson, array $person): array
+    {
+        $people = [['id' => $person['id'], 'name' => $person['name']]];
+        if ($sessionPerson['id'] > 0 && $sessionPerson['id'] !== $person['id']) {
+            $people[] = $sessionPerson;
+        }
+
+        $form = $this->freshForm($people);
+        $form['items'] = array_map(
+            static fn (array $item) => ['id' => (int) $item['id'], 'label' => $item['Title']],
+            (new Items($this->db, $this->userId))->list()
+        );
+        return $form;
+    }
+
+    private function formForGroup(array $people, ?array $group, bool $again): array
+    {
+        $groupPeople = empty($group['people']) ? null : $group['people'];
+        if (!$again || $groupPeople === null) {
+            return $this->freshForm($people) + ['offerPeople' => $groupPeople];
+        }
+
+        $savedDate = $group['useDate'] ?? '';
+        return [
+            'people' => $groupPeople,
+            'date' => $savedDate !== '' && ($group['savedOn'] ?? '') === $this->today
+                ? $savedDate
+                : $this->today,
+            'setting' => (string) ($group['Note'] ?? ''),
+            'offerPeople' => null,
+        ];
+    }
+
+    private function freshForm(array $people): array
+    {
+        return [
+            'people' => $people,
+            'date' => $this->today,
+            'setting' => (new Uses($this->db, $this->userId))->lastSetting()
+                ?? (new Preferences($this->db, $this->userId))->get()['default_setting'],
+        ];
     }
 
     /**
@@ -197,43 +267,4 @@ function record_use_input(array $post): array
         $input['count'] = $post['useCount'];
     }
     return $input;
-}
-
-function record_use_participants(
-    int $player_id,
-    string $player_name,
-    int $session_player_id,
-    string $session_name
-): array {
-    $people = [
-        ['id' => $player_id, 'name' => $player_name],
-    ];
-    if ($session_player_id > 0 && $session_player_id !== $player_id) {
-        $people[] = ['id' => $session_player_id, 'name' => $session_name];
-    }
-    return $people;
-}
-
-/**
- * What the Record Use form opens with. Asked to record again ($again) with
- * a remembered group, it opens with that group's people, date, and setting
- * (the date only on the day the group was saved, so a later visit gets
- * $fallback's date); otherwise it opens with $fallback and offers the remembered group, if any,
- * as "Record another use with this group".
- */
-function record_use_form(?array $last_group, bool $again, array $fallback): array
-{
-    $has_group = !empty($last_group['people']);
-    if ($again && $has_group) {
-        return [
-            'people' => $last_group['people'],
-            'useDate' => ($last_group['useDate'] ?? '') !== ''
-                && ($last_group['savedOn'] ?? '') === $fallback['useDate']
-                ? $last_group['useDate']
-                : $fallback['useDate'],
-            'Note' => (string) ($last_group['Note'] ?? ''),
-            'offerGroup' => null,
-        ];
-    }
-    return $fallback + ['offerGroup' => $has_group ? $last_group : null];
 }

@@ -90,6 +90,14 @@ function put_account_in_session($account) {
   $_SESSION['logged_in'] = true;
 }
 
+/** @return array{id: ?int, name: string} The Account's Person as represented in the session. */
+function session_person(array $session): array {
+  return [
+    'id' => isset($session['player_id']) ? (int) $session['player_id'] : null,
+    'name' => (string) ($session['FullName'] ?? ''),
+  ];
+}
+
 function is_logged_in() {
   global $db;
   if (isset($_SESSION['user_id'])) {

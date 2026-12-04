@@ -2,25 +2,22 @@
 /**
  * Quick record popup: record a use without leaving the page.
  *
- * Expects $db and the owner's $user_id in scope. The owner's person, from
- * $_SESSION['player_id'] and $_SESSION['FullName'], is the fixed first person. The Setting opens as the owner's last Setting,
- * otherwise their default Setting from Preferences.
+ * Expects $db and the owner's $user_id in scope. RecordUse supplies the
+ * starting values, including the Account's Person as the fixed first Person.
  *
  * ui/shared/js/quick-record.js drives it; the page passes its toast and
  * what to do with its own row once a use is recorded. The date starts as
  * the App day, on data-app-day, fixed when this popup is rendered.
  */
 $quick_record_user_id = (int) $user_id;
-$quick_record_setting = (new Uses($db, $quick_record_user_id))->lastSetting()
-  ?? (new Preferences($db, $quick_record_user_id))->get()['default_setting'];
-$quick_record_player_id = (string) ($_SESSION['player_id'] ?? '');
-$quick_record_owner_name = (string) ($_SESSION['FullName'] ?? '');
+$quick_record_form = (new RecordUse($db, $quick_record_user_id))->form(session_person($_SESSION));
+$quick_record_person = $quick_record_form['people'][0];
 ?>
 <div id="record-modal" class="modal" hidden aria-hidden="true"
   data-people-search-url="<?php echo h('https://' . API_ORIGIN . '/users.php'); ?>"
   data-new-person-url="<?php echo url_for('/users/new.php'); ?>"
   data-user-id="<?php echo h((string) $quick_record_user_id); ?>"
-  data-app-day="<?php echo h(app_today()); ?>">
+  data-app-day="<?php echo h($quick_record_form['date']); ?>">
   <div class="modal-backdrop" data-modal-close></div>
   <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="record-modal-title">
     <button type="button" class="modal-close" data-modal-close aria-label="Close">&times;</button>
@@ -34,9 +31,9 @@ $quick_record_owner_name = (string) ($_SESSION['FullName'] ?? '');
       <label>People</label>
       <div id="record-modal-users">
         <div class="modal-user-chip">
-          <span class="modal-user-name"><?php echo h($quick_record_owner_name !== '' ? $quick_record_owner_name : 'Me'); ?></span>
-          <input type="hidden" name="user[0][id]" id="record-modal-owner-id" value="<?php echo h($quick_record_player_id); ?>">
-          <input type="hidden" name="user[0][name]" value="<?php echo h($quick_record_owner_name); ?>">
+          <span class="modal-user-name"><?php echo h($quick_record_person['name'] !== '' ? $quick_record_person['name'] : 'Me'); ?></span>
+          <input type="hidden" name="user[0][id]" id="record-modal-owner-id" value="<?php echo h((string) $quick_record_person['id']); ?>">
+          <input type="hidden" name="user[0][name]" value="<?php echo h($quick_record_person['name']); ?>">
         </div>
       </div>
 
@@ -60,7 +57,7 @@ $quick_record_owner_name = (string) ($_SESSION['FullName'] ?? '');
       <input type="date" name="useDate" id="record-modal-date" required>
 
       <label for="record-modal-setting">Setting</label>
-      <input type="text" name="Note" id="record-modal-setting" value="<?php echo h($quick_record_setting ?? ''); ?>">
+      <input type="text" name="Note" id="record-modal-setting" value="<?php echo h($quick_record_form['setting']); ?>">
 
       <label for="record-modal-notes">Notes</label>
       <textarea name="NotesTwo" id="record-modal-notes" rows="3"></textarea>

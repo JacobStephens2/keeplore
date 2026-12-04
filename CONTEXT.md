@@ -185,7 +185,7 @@ An event's games grouped by who is coming: a group for each child's age and one 
 Where a planned item will be used at an event, such as the beach. Belongs to the event, not the item, and is distinct from a use's Setting.
 
 **Use group**:
-The people, date, and Setting of the use last saved from Record Use. "Record another use with this group" reopens Record Use with them filled in, so only the item is left to pick. A Quick record does not change it.
+The People, date, and Setting saved by the last Use from Record Use, available through "Record another use with this group" with the saved date only if present and saved on the current App day. A reopened group otherwise starts on the App day, and Quick record always starts fresh and leaves the Use group intact.
 _Avoid_: Group (alone; proposals and event groupings also have groups).
 
 **Quick record**:
