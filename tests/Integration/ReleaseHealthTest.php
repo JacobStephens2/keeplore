@@ -161,13 +161,20 @@ final class ReleaseHealthTest extends TestCase
         $this->assertSame(503, $status, $body);
     }
 
-    public function test_health_refuses_an_older_version_of_a_migrated_table(): void
+    public function test_health_accepts_the_older_bgg_poll_index_after_migration(): void
     {
         $this->db->query('ALTER TABLE bgg_poll_best_players DROP COLUMN open_only');
 
         [$status, $body] = $this->get('/api/health');
 
         $this->assertSame(503, $status, $body);
+
+        $this->runSql(file_get_contents(PROJECT_PATH . '/database/migrations/add-bgg-poll-best-open-only.sql'));
+
+        [$status, $body] = $this->get('/api/health');
+
+        $this->assertSame(200, $status, $body);
+        $this->assertSame(['healthy' => true], json_decode($body, true));
     }
 
     public function test_health_accepts_the_current_schema_on_both_health_paths(): void
