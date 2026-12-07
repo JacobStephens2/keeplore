@@ -3,14 +3,18 @@
 namespace Tests\Integration;
 
 use PHPUnit\Framework\TestCase;
+use Tests\Support\TestDatabase;
+
+require_once __DIR__ . '/../Support/TestDatabase.php';
 
 /**
- * Seams: RateLimiter::isRateLimited(), RateLimiter::recordAttempt(), and
- * RateLimiter::checkAndRecordForAccount().
+ * Seams: RateLimiter::isRateLimited(), RateLimiter::recordAttempt(),
+ * RateLimiter::checkAndRecord(), and RateLimiter::checkAndRecordForAccount().
  * A check deletes expired rate_limits rows only for the endpoint passed in.
  * Peer-keyed counts and inserts key the connection peer, not X-Forwarded-For:
  * an IPv6 peer on its /64 network, an IPv4-mapped peer as its IPv4 address.
  * Account-keyed checks key by Account ID regardless of connection peer.
+ * Check-and-record is atomic: concurrent attempts admit no more than the limit.
  */
 final class RateLimiterTest extends TestCase
 {
@@ -24,14 +28,7 @@ final class RateLimiterTest extends TestCase
         if (!getenv('KEEPLORE_TEST_DB_HOST')) {
             $this->markTestSkipped('Set KEEPLORE_TEST_DB_HOST to run MySQL integration tests.');
         }
-        mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
-        $this->db = new \mysqli(
-            getenv('KEEPLORE_TEST_DB_HOST'),
-            getenv('KEEPLORE_TEST_DB_USER') ?: 'root',
-            getenv('KEEPLORE_TEST_DB_PASSWORD') ?: '',
-            '',
-            (int) (getenv('KEEPLORE_TEST_DB_PORT') ?: 3306)
-        );
+        $this->db = TestDatabase::connect();
         $this->databaseName = 'keeplore_test_' . bin2hex(random_bytes(6));
         $this->db->query('CREATE DATABASE ' . $this->databaseName);
         $this->db->select_db($this->databaseName);
@@ -147,6 +144,99 @@ final class RateLimiterTest extends TestCase
         // Exact 900-second expiry from 12:00:00 proves the blocked 12:14:59 check did not extend cooldown.
         $this->assertTrue($limiter->checkAndRecordForAccount(1, 'daily_email', 1, 900, '2026-08-01 12:15:00'));
         $this->assertFalse($limiter->checkAndRecordForAccount(2, 'daily_email', 1, 900, '2026-08-01 12:15:00'));
+    }
+
+    public function test_concurrent_checks_admit_no_more_than_the_limit(): void
+    {
+        new \RateLimiter($this->db); // Creates rate_limits before the workers connect.
+        $this->insertAttempts('203.0.113.10', 'login', self::LOGIN_LIMIT - 1);
+
+        $results = $this->runConcurrentAttempts('peer', '203.0.113.10', 'login', self::LOGIN_LIMIT, 900, 30);
+
+        $this->assertSame(1, $this->allowedCount($results), 'Worker results: ' . implode(',', $results));
+        $this->assertSame((string) self::LOGIN_LIMIT, $this->countFor('login'));
+    }
+
+    public function test_concurrent_account_checks_admit_no_more_than_the_limit(): void
+    {
+        new \RateLimiter($this->db); // Creates rate_limits before the workers connect.
+
+        $results = $this->runConcurrentAttempts('account', '1', 'daily_email', 1, 900, 20);
+
+        $this->assertSame(1, $this->allowedCount($results), 'Worker results: ' . implode(',', $results));
+        $this->assertSame('1', $this->countFor('daily_email'));
+    }
+
+    private function allowedCount(array $results): int
+    {
+        return count(array_filter($results, static fn (string $result): bool => $result === '1'));
+    }
+
+    /**
+     * Runs $workers attempts at the same moment, each in its own process
+     * and database connection, and returns their results: '1' when the
+     * attempt was allowed, '0' when it was rate limited.
+     */
+    private function runConcurrentAttempts(string $mode, string $key, string $endpoint, int $maxAttempts, int $windowSeconds, int $workers): array
+    {
+        $dir = sys_get_temp_dir() . '/keeplore_rate_limit_' . bin2hex(random_bytes(6));
+        mkdir($dir);
+        $goFile = $dir . '/go';
+        $processes = [];
+        try {
+            for ($i = 0; $i < $workers; $i++) {
+                $logFile = $dir . '/worker-' . $i . '.log';
+                $process = proc_open(
+                    [
+                        PHP_BINARY ?: 'php',
+                        __DIR__ . '/fixtures/rate_limit_worker.php',
+                        $this->databaseName,
+                        $goFile,
+                        $dir . '/result-' . $i,
+                        $mode,
+                        $key,
+                        $endpoint,
+                        (string) $maxAttempts,
+                        (string) $windowSeconds,
+                    ],
+                    [0 => ['file', '/dev/null', 'r'], 1 => ['file', $logFile, 'w'], 2 => ['file', $logFile, 'a']],
+                    $pipes
+                );
+                $this->assertIsResource($process, 'Could not start rate-limit worker ' . $i);
+                $processes[] = ['process' => $process, 'result' => $dir . '/result-' . $i, 'log' => $logFile];
+            }
+
+            file_put_contents($goFile, 'go');
+
+            $results = [];
+            foreach ($processes as $i => $worker) {
+                $exitCode = proc_close($worker['process']);
+                $processes[$i]['process'] = null;
+                $result = is_file($worker['result']) ? trim((string) file_get_contents($worker['result'])) : '';
+                if ($exitCode !== 0 || ($result !== '0' && $result !== '1')) {
+                    $this->fail(
+                        'Rate-limit worker ' . $i . ' exited ' . $exitCode . ' with result "' . $result . '": '
+                        . (string) file_get_contents($worker['log'])
+                    );
+                }
+                $results[] = $result;
+            }
+
+            return $results;
+        } finally {
+            if (!is_file($goFile)) {
+                file_put_contents($goFile, 'go');
+            }
+            foreach ($processes as $worker) {
+                if (($worker['process'] ?? null) !== null) {
+                    proc_close($worker['process']);
+                }
+            }
+            foreach (glob($dir . '/*') ?: [] as $file) {
+                unlink($file);
+            }
+            rmdir($dir);
+        }
     }
 
     private function recordLoginAttemptsFrom(\RateLimiter $limiter, string $peer, int $count): void

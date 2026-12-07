@@ -4,6 +4,12 @@ class RateLimiter {
   // The first 12 bytes of an IPv4-mapped IPv6 address, ::ffff:a.b.c.d.
   private const IPV4_MAPPED_PREFIX = "\0\0\0\0\0\0\0\0\0\0\xff\xff";
 
+  // Check-and-record lock names: this prefix plus a hash of the key and
+  // endpoint, trimmed to MySQL's 64-character lock-name limit.
+  private const LOCK_NAME_PREFIX = 'keeplore_rate_';
+  private const LOCK_NAME_MAX_LENGTH = 64;
+  private const LOCK_TIMEOUT_SECONDS = 10;
+
   private $db;
   private $table_name = 'rate_limits';
 
@@ -47,12 +53,20 @@ class RateLimiter {
     return $this->isRateLimitedForKey($this->connectionPeerKey(), $endpoint, $max_attempts, $window_seconds);
   }
 
+  // Records the attempt and reports whether it may proceed: true when the
+  // connection peer is under the limit for the window, false when it is
+  // not. The count and the insert are one atomic step, and a refused
+  // attempt records nothing. Under contention the call can wait up to
+  // LOCK_TIMEOUT_SECONDS for its turn; an attempt that cannot get it is
+  // refused the same way.
   public function checkAndRecord($endpoint, $max_attempts = 10, $window_seconds = 900) {
     return $this->checkAndRecordForKey($this->connectionPeerKey(), $endpoint, $max_attempts, $window_seconds);
   }
 
   // Account-keyed limits use a distinct non-IP prefix in rate_limits.ip_address
   // so per-Account cooldowns persist across requests without altering IP limits.
+  // Atomic as checkAndRecord(): attempts for one Account that arrive together
+  // admit no more than the limit, and a refused attempt records nothing.
   // $now is a Y-m-d H:i:s timestamp for deterministic tests; MySQL NOW() when omitted.
   public function checkAndRecordForAccount(int $accountId, string $endpoint, int $max_attempts = 1, int $window_seconds = 900, ?string $now = null): bool {
     return $this->checkAndRecordForKey('account:' . $accountId, $endpoint, $max_attempts, $window_seconds, $now);
@@ -91,12 +105,39 @@ class RateLimiter {
     return $row['attempts'] >= $max_attempts;
   }
 
+  // The count and the insert are one atomic step per key and endpoint: a
+  // named lock makes concurrent requests for the same key take turns, so
+  // two requests that arrive together cannot both pass the count before
+  // either has recorded. An attempt that cannot take the lock is refused.
   private function checkAndRecordForKey(string $key, string $endpoint, int $max_attempts, int $window_seconds, ?string $now = null): bool {
-    if ($this->isRateLimitedForKey($key, $endpoint, $max_attempts, $window_seconds, $now)) {
+    $lock_name = self::LOCK_NAME_PREFIX . substr(
+      hash('sha256', $key . "\0" . $endpoint),
+      0,
+      self::LOCK_NAME_MAX_LENGTH - strlen(self::LOCK_NAME_PREFIX)
+    );
+
+    if ($this->namedLock("SELECT GET_LOCK(?, " . self::LOCK_TIMEOUT_SECONDS . ")", $lock_name) !== 1) {
       return false;
     }
-    $this->recordAttemptForKey($key, $endpoint, $now);
-    return true;
+
+    try {
+      if ($this->isRateLimitedForKey($key, $endpoint, $max_attempts, $window_seconds, $now)) {
+        return false;
+      }
+      $this->recordAttemptForKey($key, $endpoint, $now);
+      return true;
+    } finally {
+      $this->namedLock("SELECT RELEASE_LOCK(?)", $lock_name);
+    }
+  }
+
+  private function namedLock(string $sql, string $lock_name): ?int {
+    $stmt = $this->db->prepare($sql);
+    $stmt->bind_param("s", $lock_name);
+    $stmt->execute();
+    $row = $stmt->get_result()->fetch_row();
+    $stmt->close();
+    return isset($row[0]) ? (int) $row[0] : null;
   }
 }
 
