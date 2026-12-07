@@ -3,6 +3,9 @@
 namespace Tests\Integration;
 
 use PHPUnit\Framework\TestCase;
+use Tests\Support\TestDatabase;
+
+require_once __DIR__ . '/../Support/TestDatabase.php';
 
 /**
  * Seams: RateLimiter::isRateLimited(), RateLimiter::recordAttempt(),
@@ -25,14 +28,7 @@ final class RateLimiterTest extends TestCase
         if (!getenv('KEEPLORE_TEST_DB_HOST')) {
             $this->markTestSkipped('Set KEEPLORE_TEST_DB_HOST to run MySQL integration tests.');
         }
-        mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
-        $this->db = new \mysqli(
-            getenv('KEEPLORE_TEST_DB_HOST'),
-            getenv('KEEPLORE_TEST_DB_USER') ?: 'root',
-            getenv('KEEPLORE_TEST_DB_PASSWORD') ?: '',
-            '',
-            (int) (getenv('KEEPLORE_TEST_DB_PORT') ?: 3306)
-        );
+        $this->db = TestDatabase::connect();
         $this->databaseName = 'keeplore_test_' . bin2hex(random_bytes(6));
         $this->db->query('CREATE DATABASE ' . $this->databaseName);
         $this->db->select_db($this->databaseName);
@@ -152,7 +148,7 @@ final class RateLimiterTest extends TestCase
 
     public function test_concurrent_checks_admit_no_more_than_the_limit(): void
     {
-        new \RateLimiter($this->db);
+        new \RateLimiter($this->db); // Creates rate_limits before the workers connect.
         $this->insertAttempts('203.0.113.10', 'login', self::LOGIN_LIMIT - 1);
 
         $results = $this->runConcurrentAttempts('peer', '203.0.113.10', 'login', self::LOGIN_LIMIT, 900, 30);
@@ -163,7 +159,7 @@ final class RateLimiterTest extends TestCase
 
     public function test_concurrent_account_checks_admit_no_more_than_the_limit(): void
     {
-        new \RateLimiter($this->db);
+        new \RateLimiter($this->db); // Creates rate_limits before the workers connect.
 
         $results = $this->runConcurrentAttempts('account', '1', 'daily_email', 1, 900, 20);
 
