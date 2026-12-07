@@ -91,12 +91,35 @@ class RateLimiter {
     return $row['attempts'] >= $max_attempts;
   }
 
+  // The count and the insert are one atomic step per key and endpoint: a
+  // named lock makes concurrent requests for the same key take turns, so
+  // two requests that arrive together cannot both pass the count before
+  // either has recorded. The name is a hash because MySQL lock names hold
+  // at most 64 characters. An attempt that cannot take the lock is refused.
   private function checkAndRecordForKey(string $key, string $endpoint, int $max_attempts, int $window_seconds, ?string $now = null): bool {
-    if ($this->isRateLimitedForKey($key, $endpoint, $max_attempts, $window_seconds, $now)) {
+    $lock_name = 'keeplore_rate_' . substr(hash('sha256', $key . "\0" . $endpoint), 0, 50);
+
+    $stmt = $this->db->prepare("SELECT GET_LOCK(?, 10)");
+    $stmt->bind_param("s", $lock_name);
+    $stmt->execute();
+    $lock = $stmt->get_result()->fetch_row();
+    $stmt->close();
+    if ((int) ($lock[0] ?? 0) !== 1) {
       return false;
     }
-    $this->recordAttemptForKey($key, $endpoint, $now);
-    return true;
+
+    try {
+      if ($this->isRateLimitedForKey($key, $endpoint, $max_attempts, $window_seconds, $now)) {
+        return false;
+      }
+      $this->recordAttemptForKey($key, $endpoint, $now);
+      return true;
+    } finally {
+      $stmt = $this->db->prepare("SELECT RELEASE_LOCK(?)");
+      $stmt->bind_param("s", $lock_name);
+      $stmt->execute();
+      $stmt->close();
+    }
   }
 }
 
