@@ -24,8 +24,13 @@ final class SettingsPage
     }
 
     /**
-     * Null reads the owner's page; any array submits the form. Each section
-     * saves independently, and both paths return unescaped render data.
+     * Null reads the owner's page. Any array submits the form. Both paths
+     * return unescaped render data.
+     *
+     * A submission saves the Account profile, Preferences, BGG reviewer,
+     * then Type for BoardGameGeek items. Handled refusals let the remaining
+     * saves proceed. Unexpected failures propagate and stop the submission.
+     * Completed writes stay saved either way.
      */
     public function page(?array $post = null): array
     {

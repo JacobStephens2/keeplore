@@ -62,6 +62,7 @@ final class SettingsPageTest extends MySqlTestCase
 
     public function test_submit_saves_all_four_sections_for_the_owner_in_order(): void
     {
+        $this->db->query('UPDATE users SET default_snooze_days = 14 WHERE id = 1');
         $duringReviewerFetch = [];
         $settings = $this->settings(function () use (&$duringReviewerFetch): string {
             $duringReviewerFetch = [
@@ -278,6 +279,8 @@ final class SettingsPageTest extends MySqlTestCase
             $this->assertSame(1, preg_match('/^Set-Cookie: (PHPSESSID=[^;\r\n]+)/mi', $initial['headers'], $cookie));
             $headers = ['Cookie: ' . $cookie[1], 'Content-Type: application/x-www-form-urlencoded'];
             $form = $this->xpath($initial['body']);
+            $this->assertSame('bgg_username', $form->evaluate('string(//main/form//input[@id="bgg_username"]/@name)'));
+            $this->assertSame('bgg_default_type_id', $form->evaluate('string(//main/form//select[@id="bgg_default_type_id"]/@name)'));
             $token = $form->evaluate('string(//main/form//input[@name="csrf_token"]/@value)');
             $this->assertNotSame('', $token);
             $this->assertSame('Morgan & <em>', $form->evaluate('string(//*[@id="first_name"]/@value)'));
@@ -291,7 +294,9 @@ final class SettingsPageTest extends MySqlTestCase
             $this->assertSame($token, $form->evaluate('string(//*[@id="bgg_import"]//input[@name="csrf_token"]/@value)'));
             $this->assertSame('Import all Saved & <em> ratings', $form->evaluate('normalize-space(//*[@id="bgg_import_start"])'));
             $this->assertSame(0, $form->query('//*[@id="bgg_import_start"]/@disabled | //main//em')->length);
-            $this->assertSame(1, $form->query('//script[@src="/settings/bgg-import.js?v=2"]')->length);
+            $this->assertSame(1, $form->query(
+                '//script[@src="/settings/bgg-import.js" or starts-with(@src, "/settings/bgg-import.js?")]'
+            )->length);
 
             $submittedReviewer = str_repeat('x', 64) . ' & <em>';
             $post = $this->post(['first_name' => 'New & <em>', 'username' => 'short', 'bgg_username' => $submittedReviewer, 'user_id' => 2]);

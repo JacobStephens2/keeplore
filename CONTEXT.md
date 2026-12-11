@@ -164,7 +164,7 @@ The owner's own defaults and reminders, set on Settings: the default use interva
 _Avoid_: Settings (the page), User settings.
 
 **Settings page**:
-The owner's page for their Account profile, Preferences, BGG reviewer, and Type for BoardGameGeek items. Its form saves each section independently and shows the current BGG import status.
+The owner's page for their Account profile, Preferences, BGG reviewer, and Type for BoardGameGeek items. Its form saves each section independently through handled refusals. The page shows the current BGG import status.
 
 **Digital item**:
 An item with a digital form. Independent of whether it is kept. An item can be both physical and digital.
