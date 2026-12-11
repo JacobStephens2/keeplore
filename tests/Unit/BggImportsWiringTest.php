@@ -21,22 +21,15 @@ final class BggImportsWiringTest extends TestCase
         );
     }
 
-    public function test_settings_queues_an_import_and_watches_it(): void
+    public function test_the_import_routes_require_login_and_call_the_import_module(): void
     {
-        $settings = (string) file_get_contents(PROJECT_PATH . '/ui/settings/edit.php');
         $queue = (string) file_get_contents(PROJECT_PATH . '/ui/settings/bgg-import.php');
         $status = (string) file_get_contents(PROJECT_PATH . '/ui/settings/bgg-import-status.php');
 
-        $this->assertStringContainsString("url_for('/settings/bgg-import.php')", $settings);
-        $this->assertStringContainsString("url_for('/settings/bgg-import-status.php')", $settings);
-        $this->assertStringContainsString("url_for('/settings/bgg-import.js')", $settings);
         $this->assertStringContainsString('->queue()', $queue);
         $this->assertStringContainsString('->status()', $status);
-        $this->assertStringContainsString('->status()', $settings);
-        foreach ([$settings, $queue, $status] as $page) {
-            $this->assertStringContainsString('new BggImports(', $page);
-        }
         foreach ([$queue, $status] as $page) {
+            $this->assertStringContainsString('new BggImports(', $page);
             $this->assertStringContainsString('require_login()', $page);
         }
     }

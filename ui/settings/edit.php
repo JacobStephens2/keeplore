@@ -1,64 +1,16 @@
-<?php 
+<?php
 
 require_once('../../private/initialize.php');
 global $db;
 
 require_login();
+require_once(PRIVATE_PATH . '/classes/SettingsPage.php');
 
 $page_title = 'Edit User Settings';
-$user_id = (int) $_SESSION['user_id'];
-$preferences = new Preferences($db, $user_id);
-$bgg_ratings = new BggRatings($db, $user_id);
-$owner_types = new Types($db, $user_id);
-
-if(is_post_request()) {
-  // Saved apart from the rest, so a profile error costs only the profile.
-  $posted_profile = [];
-  foreach (['first_name', 'last_name', 'email', 'username'] as $field) {
-    $posted_profile[$field] = is_scalar($_POST[$field] ?? null) ? (string) $_POST[$field] : '';
-  }
-  try {
-    $account = accounts()->updateProfile($user_id, $posted_profile);
-  } catch (AccountInvalid $invalid) {
-    $profile_errors = $invalid->errors;
-  }
-
-  // An unchecked box posts nothing; it means off.
-  $preferences->save([
-    'default_use_interval' => $_POST['default_use_interval'] ?? null,
-    'default_snooze_days' => $_POST['default_snooze_days'] ?? null,
-    'default_setting' => $_POST['default_setting'] ?? null,
-    'daily_email' => isset($_POST['daily_email']),
-    'daily_email_hour' => $_POST['daily_email_hour'] ?? null,
-    'native_notify_enabled' => isset($_POST['native_notify_enabled']),
-    'native_notify_hour' => $_POST['native_notify_hour'] ?? null,
-    'native_notify_lead_days' => $_POST['native_notify_lead_days'] ?? null,
-    'native_notify_past_due' => isset($_POST['native_notify_past_due']),
-  ]);
-
-  // Checked against BGG apart from the rest, so a typo or a BGG outage costs
-  // only this field.
-  try {
-    $bgg_message = $bgg_ratings->setOwnReviewer((string) ($_POST['bgg_username'] ?? ''));
-  } catch (InvalidArgumentException | BggUnreachable $e) {
-    $bgg_error = $e->getMessage();
-  }
-
-  // Saved apart from the rest, so a failure costs only this field.
-  try {
-    $bgg_default_type_changed = $owner_types->setBggDefault((string) ($_POST['bgg_default_type_id'] ?? ''));
-  } catch (InvalidArgumentException | OutOfBoundsException $e) {
-    $bgg_default_type_error = $e->getMessage();
-  } catch (mysqli_sql_exception) {
-    $bgg_default_type_error = 'Your type for BoardGameGeek items could not be saved. Please try again.';
-  }
-}
-
-// A refused profile keeps what was posted, so it can be fixed.
-$profile = isset($profile_errors) ? $posted_profile : ($account ?? accounts()->find($user_id));
-$userArray = $profile + $preferences->get();
-$bgg_default_type = $owner_types->bggDefault();
-$types = $owner_types->all();
+$settings = (new SettingsPage($db, (int) $_SESSION['user_id'], accounts()))->page(is_post_request() ? $_POST : null);
+$profile = $settings['profile'];
+$preferences = $settings['preferences'];
+$bgg_import = $settings['import'];
 
 ?>
 
@@ -72,24 +24,21 @@ $types = $owner_types->all();
   </header>
 
   <?php
-      if (isset($profile_errors)) {
-        echo display_errors($profile_errors);
-      } elseif (isset($account)) {
-        echo '<p id="message">Update successful</p>';
-      }
-      if (isset($bgg_error)) {
-        echo '<p class="errors">' . h($bgg_error) . ' Your BoardGameGeek reviewer did not change.</p>';
-      } elseif (isset($bgg_message)) {
-        echo '<p id="bgg_message">' . h($bgg_message) . '</p>';
-      }
-      if (isset($bgg_default_type_error)) {
-        echo '<p class="errors">' . h($bgg_default_type_error) . ' Your type for BoardGameGeek items did not change.</p>';
-      } elseif (!empty($bgg_default_type_changed)) {
-        $bgg_default_type_message = $bgg_default_type === null
-          ? 'You no longer have a type for BoardGameGeek items.'
-          : 'Your type for BoardGameGeek items is now ' . $bgg_default_type['name'] . '.';
-        echo '<p id="bgg_default_type_message">' . h($bgg_default_type_message) . '</p>';
-      }
+    if ($settings['profile_errors'] !== []) {
+      echo display_errors($settings['profile_errors']);
+    } elseif ($settings['profile_message'] !== null) {
+      echo '<p id="message">' . h($settings['profile_message']) . '</p>';
+    }
+    if ($settings['reviewer_error'] !== null) {
+      echo '<p class="errors">' . h($settings['reviewer_error']) . '</p>';
+    } elseif ($settings['reviewer_message'] !== null) {
+      echo '<p id="bgg_message">' . h($settings['reviewer_message']) . '</p>';
+    }
+    if ($settings['type_error'] !== null) {
+      echo '<p class="errors">' . h($settings['type_error']) . '</p>';
+    } elseif ($settings['type_message'] !== null) {
+      echo '<p id="bgg_default_type_message">' . h($settings['type_message']) . '</p>';
+    }
   ?>
 
   <form class="surface-panel form-layout" method='POST'>
@@ -100,7 +49,7 @@ $types = $owner_types->all();
         type="text"
         name="first_name"
         id="first_name"
-        value="<?php echo h($userArray['first_name']); ?>"
+        value="<?php echo h($profile['first_name']); ?>"
         required minlength="2" maxlength="255"
       >
     </div>
@@ -111,7 +60,7 @@ $types = $owner_types->all();
         type="text"
         name="last_name"
         id="last_name"
-        value="<?php echo h($userArray['last_name']); ?>"
+        value="<?php echo h($profile['last_name']); ?>"
         required minlength="2" maxlength="255"
       >
     </div>
@@ -122,7 +71,7 @@ $types = $owner_types->all();
         type="email"
         name="email"
         id="email"
-        value="<?php echo h($userArray['email']); ?>"
+        value="<?php echo h($profile['email']); ?>"
         required maxlength="255"
       >
     </div>
@@ -133,7 +82,7 @@ $types = $owner_types->all();
         type="text"
         name="username"
         id="username"
-        value="<?php echo h($userArray['username']); ?>"
+        value="<?php echo h($profile['username']); ?>"
         required minlength="8" maxlength="255"
       >
     </div>
@@ -145,7 +94,7 @@ $types = $owner_types->all();
         step="0.1"
         name="default_use_interval"
         id="default_use_interval"
-        value="<?php echo h($userArray['default_use_interval']); ?>"
+        value="<?php echo h($preferences['default_use_interval']); ?>"
         required min="1"
       >
     </div>
@@ -157,7 +106,7 @@ $types = $owner_types->all();
         step="1"
         name="default_snooze_days"
         id="default_snooze_days"
-        value="<?php echo h($userArray['default_snooze_days']); ?>"
+        value="<?php echo h($preferences['default_snooze_days']); ?>"
         required min="1" max="365"
       >
     </div>
@@ -168,7 +117,7 @@ $types = $owner_types->all();
         type="text"
         name="default_setting"
         id="default_setting"
-        value="<?php echo h($userArray['default_setting']); ?>"
+        value="<?php echo h($preferences['default_setting']); ?>"
       >
     </div>
 
@@ -179,7 +128,7 @@ $types = $owner_types->all();
           name="daily_email"
           id="daily_email"
           value="1"
-          <?php if ($userArray['daily_email']) echo 'checked'; ?>
+          <?php if ($preferences['daily_email']) echo 'checked'; ?>
         >
         Receive daily use-by email
       </label>
@@ -194,7 +143,7 @@ $types = $owner_types->all();
                      (($h < 12) ? $h . ':00 AM' :
                      (($h === 12) ? '12:00 PM (noon)' :
                      ($h - 12) . ':00 PM'));
-            $selected = ((int)$userArray['daily_email_hour'] === $h) ? 'selected' : '';
+            $selected = ((int)$preferences['daily_email_hour'] === $h) ? 'selected' : '';
             echo "<option value=\"$h\" $selected>$label</option>";
           }
         ?>
@@ -210,7 +159,7 @@ $types = $owner_types->all();
         type="text"
         name="bgg_username"
         id="bgg_username"
-        value="<?php echo h(isset($bgg_error) ? (string) ($_POST['bgg_username'] ?? '') : (string) $bgg_ratings->ownReviewer()); ?>"
+        value="<?php echo h($settings['reviewer_input']); ?>"
         maxlength="64"
         autocomplete="off"
         aria-describedby="bgg_username_help"
@@ -221,8 +170,8 @@ $types = $owner_types->all();
       <label for="bgg_default_type_id">Type for BoardGameGeek items</label>
       <select name="bgg_default_type_id" id="bgg_default_type_id" aria-describedby="bgg_default_type_help">
         <option value="">Keep Create Item's type</option>
-        <?php foreach ($types as $type) { ?>
-          <option value="<?php echo $type['id']; ?>"<?php if ($bgg_default_type !== null && $bgg_default_type['id'] === $type['id']) echo ' selected'; ?>><?php echo h($type['name']); ?></option>
+        <?php foreach ($settings['types'] as $type) { ?>
+          <option value="<?php echo $type['id']; ?>"<?php if ($settings['selected_type_id'] === $type['id']) echo ' selected'; ?>><?php echo h($type['name']); ?></option>
         <?php } ?>
       </select>
     </div>
@@ -238,7 +187,7 @@ $types = $owner_types->all();
           name="native_notify_enabled"
           id="native_notify_enabled"
           value="1"
-          <?php if ($userArray['native_notify_enabled']) echo 'checked'; ?>
+          <?php if ($preferences['native_notify_enabled']) echo 'checked'; ?>
         >
         Enable app notifications
       </label>
@@ -253,7 +202,7 @@ $types = $owner_types->all();
                      (($h < 12) ? $h . ':00 AM' :
                      (($h === 12) ? '12:00 PM (noon)' :
                      ($h - 12) . ':00 PM'));
-            $selected = ((int)$userArray['native_notify_hour'] === $h) ? 'selected' : '';
+            $selected = ((int)$preferences['native_notify_hour'] === $h) ? 'selected' : '';
             echo "<option value=\"$h\" $selected>$label</option>";
           }
         ?>
@@ -266,7 +215,7 @@ $types = $owner_types->all();
         type="number"
         name="native_notify_lead_days"
         id="native_notify_lead_days"
-        value="<?php echo h($userArray['native_notify_lead_days']); ?>"
+        value="<?php echo h($preferences['native_notify_lead_days']); ?>"
         min="0" max="14" step="1"
       >
     </div>
@@ -278,7 +227,7 @@ $types = $owner_types->all();
           name="native_notify_past_due"
           id="native_notify_past_due"
           value="1"
-          <?php if ($userArray['native_notify_past_due']) echo 'checked'; ?>
+          <?php if ($preferences['native_notify_past_due']) echo 'checked'; ?>
         >
         Remind me about overdue items
       </label>
@@ -289,7 +238,6 @@ $types = $owner_types->all();
     </div>
   </form>
 
-  <?php $bgg_import = (new BggImports($db, $user_id))->status(); ?>
   <section class="surface-panel" id="bgg_import" aria-labelledby="bgg_import_heading">
     <h2 id="bgg_import_heading">BoardGameGeek import</h2>
     <p>Import every rating and comment your reviewer left on items that link to BoardGameGeek. It runs in the background, a few minutes for a large collection, and you can leave this page. Your hand entries stay.</p>
@@ -298,9 +246,8 @@ $types = $owner_types->all();
       data-active="<?php echo $bgg_import['active'] ? '1' : '0'; ?>"><?php echo h($bgg_import['text']); ?></p>
     <form method="post" action="<?php echo url_for('/settings/bgg-import.php'); ?>">
       <?php echo csrf_input(); ?>
-      <?php $bgg_reviewer = $bgg_ratings->ownReviewer(); ?>
       <button type="submit" id="bgg_import_start"<?php if (!$bgg_import['can_queue']) echo ' disabled'; ?>>
-        <?php echo $bgg_reviewer === null ? 'Name a reviewer above to import' : 'Import all ' . h($bgg_reviewer) . ' ratings'; ?>
+        <?php echo h($bgg_import['button_label']); ?>
       </button>
     </form>
   </section>
