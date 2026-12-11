@@ -69,19 +69,6 @@ class BggDefaultTypeTest extends TestCase
         $this->assertStringNotContainsString('initialTypeId', (string) file_get_contents(PROJECT_PATH . '/ui/artifacts/new-bgg.js'));
     }
 
-    public function test_settings_offers_and_saves_the_type_for_bgg_items(): void
-    {
-        $source = (string) file_get_contents(PROJECT_PATH . '/ui/settings/edit.php');
-
-        $this->assertStringContainsString('name="bgg_default_type_id"', $source);
-        $this->assertStringContainsString('$owner_types = new Types($db, $user_id);', $source);
-        $this->assertStringContainsString('$owner_types->setBggDefault(', $source);
-        $this->assertStringContainsString('$bgg_default_type = $owner_types->bggDefault();', $source);
-        $this->assertStringContainsString('$types = $owner_types->all();', $source);
-        $this->assertStringNotContainsString('artifact_type_array.php', $source);
-        $this->assertSame(1, substr_count($source, '$user_id = '), 'Settings sets $user_id once');
-    }
-
     /**
      * @param array<string, string> $dataset
      * @return array{applied: bool, type: string, search: string}

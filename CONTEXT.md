@@ -163,6 +163,9 @@ _Avoid_: BGG type (reads like BoardGameGeek's own subtype, such as boardgame or 
 The owner's own defaults and reminders, set on Settings: the default use interval, default snooze days, default Setting for a use, the daily email and its hour, and native notifications. Each has one default and one allowed range.
 _Avoid_: Settings (the page), User settings.
 
+**Settings page**:
+The owner's page for their Account profile, Preferences, BGG reviewer, and Type for BoardGameGeek items. Its form saves each section independently and shows the current BGG import status.
+
 **Digital item**:
 An item with a digital form. Independent of whether it is kept. An item can be both physical and digital.
 

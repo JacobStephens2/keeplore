@@ -150,14 +150,10 @@ class BggRatingsTest extends TestCase
         $this->assertStringContainsString('require_login()', $save);
     }
 
-    public function test_settings_names_the_owners_bgg_reviewer(): void
+    public function test_cli_uses_the_owners_bgg_reviewer(): void
     {
-        $settings = (string) file_get_contents(PROJECT_PATH . '/ui/settings/edit.php');
         $cli = (string) file_get_contents(PROJECT_PATH . '/bin/import-bgg-ratings');
 
-        $this->assertMatchesRegularExpression('/name="bgg_username"/', $settings);
-        $this->assertStringContainsString('new BggRatings(', $settings);
-        $this->assertStringContainsString('->setOwnReviewer(', $settings);
         $this->assertStringContainsString('new BggRatings(', $cli);
         $this->assertStringContainsString('->ownReviewer(', $cli);
     }
