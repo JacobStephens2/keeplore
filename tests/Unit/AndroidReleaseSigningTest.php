@@ -102,6 +102,18 @@ final class AndroidReleaseSigningTest extends TestCase
                 ),
                 ['keyPassword'],
             ],
+            'another signing property after the password' => [
+                $envOnly . "\n            storeType \"PKCS12\"",
+                [],
+            ],
+            'trailing comment with an apostrophe' => [
+                str_replace(
+                    'storePassword System.getenv("KEEPLORE_ANDROID_KEYSTORE_PASSWORD")',
+                    'storePassword System.getenv("KEEPLORE_ANDROID_KEYSTORE_PASSWORD") // the keystore\'s password',
+                    $envOnly
+                ),
+                [],
+            ],
         ];
     }
 
@@ -119,15 +131,15 @@ final class AndroidReleaseSigningTest extends TestCase
      */
     private static function signingPasswordSegments(string $gradle): array
     {
-        $withoutCommentLines = preg_replace('/^\s*\/\/.*$/m', '', $gradle) ?? '';
-        $normalized = preg_replace('/\s+/', ' ', $withoutCommentLines) ?? '';
+        $normalized = preg_replace('/\s+/', ' ', self::stripLineComments($gradle)) ?? '';
 
         preg_match_all('/\b(storePassword|keyPassword)\b/', $normalized, $matches, PREG_OFFSET_CAPTURE);
         $segments = [];
         foreach ($matches[0] as $index => [$matched, $start]) {
             $end = strlen($normalized);
             if (preg_match(
-                '/\b(?:storeFile|storePassword|keyAlias|keyPassword)\b|\}/',
+                '/\b(?:storeFile|storePassword|storeType|keyAlias|keyPassword'
+                . '|enableV[1-4]Signing|v[1-4]SigningEnabled)\b|\}/',
                 $normalized,
                 $endMatch,
                 PREG_OFFSET_CAPTURE,
@@ -139,6 +151,36 @@ final class AndroidReleaseSigningTest extends TestCase
         }
 
         return $segments;
+    }
+
+    /** Remove // comments, leaving // inside a quoted string in place. */
+    private static function stripLineComments(string $gradle): string
+    {
+        $kept = [];
+        foreach (preg_split('/\R/', $gradle) ?: [] as $line) {
+            $quote = null;
+            $length = strlen($line);
+            for ($i = 0; $i < $length; $i++) {
+                $char = $line[$i];
+                if ($quote !== null) {
+                    if ($char === '\\') {
+                        $i++;
+                    } elseif ($char === $quote) {
+                        $quote = null;
+                    }
+                    continue;
+                }
+                if ($char === '"' || $char === "'") {
+                    $quote = $char;
+                } elseif ($char === '/' && ($line[$i + 1] ?? '') === '/') {
+                    $line = substr($line, 0, $i);
+                    break;
+                }
+            }
+            $kept[] = $line;
+        }
+
+        return implode("\n", $kept);
     }
 
     /**
