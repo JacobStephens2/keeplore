@@ -19,9 +19,9 @@ android {
     signingConfigs {
         release {
             storeFile file(System.getenv("KEEPLORE_ANDROID_KEYSTORE") ?: "../../keystore.jks")
-            storePassword System.getenv("KEEPLORE_ANDROID_KEYSTORE_PASSWORD") ?: "artifact-manager-twa"
+            storePassword System.getenv("KEEPLORE_ANDROID_KEYSTORE_PASSWORD")
             keyAlias "artifact-manager"
-            keyPassword System.getenv("KEEPLORE_ANDROID_KEY_PASSWORD") ?: System.getenv("KEEPLORE_ANDROID_KEYSTORE_PASSWORD") ?: "artifact-manager-twa"
+            keyPassword System.getenv("KEEPLORE_ANDROID_KEY_PASSWORD") ?: System.getenv("KEEPLORE_ANDROID_KEYSTORE_PASSWORD")
         }
     }
     buildTypes {

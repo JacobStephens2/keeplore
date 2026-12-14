@@ -60,9 +60,12 @@ Before running it, configure these repository Actions secrets:
 
 - `KEEPLORE_ANDROID_KEYSTORE_B64`: base64 of the existing `keystore.jks`, originally
   `twa/keystore.jks`, with the `artifact-manager` alias.
-- `KEEPLORE_ANDROID_KEYSTORE_PASSWORD`: the keystore password.
+- `KEEPLORE_ANDROID_KEYSTORE_PASSWORD`: the keystore password. Keep this value
+  only in Actions secrets. Never write it in `capacitor/android/app/build.gradle`,
+  docs or any other tracked file, and do not reuse a password that appeared in
+  this repository before.
 - `KEEPLORE_ANDROID_KEY_PASSWORD`: only needed if the key password differs from
-  the keystore password.
+  the keystore password. The same Actions-secrets-only rule applies.
 
 Use the original signing key: Android can only upgrade an installed 2.1.0 app
 with the same release identity. The workflow checks the certificate against
@@ -116,8 +119,10 @@ tags rather than replacing downloads.
 Install JDK 21, Node 24 and the Android SDK (platform 36 and build tools 36.0.0).
 Set `JAVA_HOME` and `ANDROID_HOME` for those installations. The release build
 accepts `KEEPLORE_ANDROID_KEYSTORE` as the path to the original keystore and the
-same password environment variables listed above. Without those overrides, it
-uses `capacitor/keystore.jks` and the existing local signing configuration.
+same password environment variables listed above. Without `KEEPLORE_ANDROID_KEYSTORE`,
+it looks for `capacitor/keystore.jks`. There is no default password: when the
+password variables are unset, the signing passwords stay unset, so configuration
+and debug builds still run but a release build cannot sign until they are set.
 
 ```bash
 cd capacitor
