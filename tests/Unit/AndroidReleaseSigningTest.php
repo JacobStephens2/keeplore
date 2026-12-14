@@ -2,6 +2,7 @@
 
 namespace Tests\Unit;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -15,69 +16,153 @@ final class AndroidReleaseSigningTest extends TestCase
 {
     public function test_release_signing_passwords_have_no_literal_value(): void
     {
-        foreach ($this->signingPasswordStatements() as $property => $statement) {
-            $withoutEnvReads = preg_replace(
-                '/System\.getenv\(\s*(?:"[^"]*"|\'[^\']*\')\s*\)/',
-                '',
-                $statement
-            ) ?? '';
-
-            $this->assertDoesNotMatchRegularExpression(
-                '/["\']/',
-                $withoutEnvReads,
-                $property . ' must not set a literal password: ' . trim($statement)
-            );
-        }
+        $this->assertSame([], self::literalPasswordProperties($this->gradle()));
     }
 
     public function test_release_signing_passwords_come_from_the_environment(): void
     {
-        $statements = $this->signingPasswordStatements();
+        $segments = self::signingPasswordSegments($this->gradle());
 
+        $this->assertArrayHasKey('storePassword', $segments, 'build.gradle must configure storePassword');
+        $this->assertArrayHasKey('keyPassword', $segments, 'build.gradle must configure keyPassword');
         $this->assertMatchesRegularExpression(
             '/System\.getenv\(\s*["\']KEEPLORE_ANDROID_KEYSTORE_PASSWORD["\']\s*\)/',
-            $statements['storePassword']
+            implode(' ', $segments['storePassword'])
         );
         $this->assertMatchesRegularExpression(
             '/System\.getenv\(\s*["\']KEEPLORE_ANDROID_KEY_PASSWORD["\']\s*\)/',
-            $statements['keyPassword']
+            implode(' ', $segments['keyPassword'])
         );
         $this->assertMatchesRegularExpression(
             '/System\.getenv\(\s*["\']KEEPLORE_ANDROID_KEYSTORE_PASSWORD["\']\s*\)/',
-            $statements['keyPassword'],
+            implode(' ', $segments['keyPassword']),
             'keyPassword falls back to the keystore password when its own variable is unset'
         );
     }
 
     /**
-     * @return array{storePassword: string, keyPassword: string}
+     * @param list<string> $expected
      */
-    private function signingPasswordStatements(): array
+    #[DataProvider('gradleSnippets')]
+    public function test_the_literal_check_catches_wrapped_and_repeated_literals(string $gradle, array $expected): void
     {
-        $gradle = (string) file_get_contents(PROJECT_PATH . '/capacitor/android/app/build.gradle');
+        $this->assertSame($expected, self::literalPasswordProperties($gradle));
+    }
 
-        $statements = [];
-        $current = '';
-        foreach (preg_split('/\R/', $gradle) ?: [] as $line) {
-            $trimmed = trim($line);
-            if ($current === '' && str_starts_with($trimmed, '//')) {
-                continue;
+    /**
+     * @return array<string, array{string, list<string>}>
+     */
+    public static function gradleSnippets(): array
+    {
+        $envOnly = <<<'GRADLE'
+            storePassword System.getenv("KEEPLORE_ANDROID_KEYSTORE_PASSWORD")
+            keyAlias "artifact-manager"
+            keyPassword System.getenv("KEEPLORE_ANDROID_KEY_PASSWORD") ?: System.getenv("KEEPLORE_ANDROID_KEYSTORE_PASSWORD")
+            GRADLE;
+
+        return [
+            'environment only' => [$envOnly, []],
+            'same-line Elvis literal' => [
+                str_replace(
+                    'storePassword System.getenv("KEEPLORE_ANDROID_KEYSTORE_PASSWORD")',
+                    'storePassword System.getenv("KEEPLORE_ANDROID_KEYSTORE_PASSWORD") ?: "probe-literal"',
+                    $envOnly
+                ),
+                ['storePassword'],
+            ],
+            'Elvis ends the line' => [
+                str_replace(
+                    'storePassword System.getenv("KEEPLORE_ANDROID_KEYSTORE_PASSWORD")',
+                    "storePassword System.getenv(\"KEEPLORE_ANDROID_KEYSTORE_PASSWORD\") ?:\n                \"probe-literal\"",
+                    $envOnly
+                ),
+                ['storePassword'],
+            ],
+            'Elvis starts the next line' => [
+                str_replace(
+                    'storePassword System.getenv("KEEPLORE_ANDROID_KEYSTORE_PASSWORD")',
+                    "storePassword System.getenv(\"KEEPLORE_ANDROID_KEYSTORE_PASSWORD\")\n                ?: \"probe-literal\"",
+                    $envOnly
+                ),
+                ['storePassword'],
+            ],
+            'literal assignment before an environment assignment' => [
+                str_replace(
+                    'storePassword System.getenv("KEEPLORE_ANDROID_KEYSTORE_PASSWORD")',
+                    "storePassword \"probe-literal\"\n            storePassword System.getenv(\"KEEPLORE_ANDROID_KEYSTORE_PASSWORD\")",
+                    $envOnly
+                ),
+                ['storePassword'],
+            ],
+            'direct single-quoted key password' => [
+                str_replace(
+                    'keyPassword System.getenv("KEEPLORE_ANDROID_KEY_PASSWORD") ?: System.getenv("KEEPLORE_ANDROID_KEYSTORE_PASSWORD")',
+                    "keyPassword 'probe-literal'",
+                    $envOnly
+                ),
+                ['keyPassword'],
+            ],
+        ];
+    }
+
+    private function gradle(): string
+    {
+        return (string) file_get_contents(PROJECT_PATH . '/capacitor/android/app/build.gradle');
+    }
+
+    /**
+     * Every storePassword and keyPassword assignment in the text, with line
+     * breaks normalized away so wrapping cannot hide part of an assignment.
+     * An assignment runs to the next signing property or the closing brace.
+     *
+     * @return array<string, list<string>>
+     */
+    private static function signingPasswordSegments(string $gradle): array
+    {
+        $withoutCommentLines = preg_replace('/^\s*\/\/.*$/m', '', $gradle) ?? '';
+        $normalized = preg_replace('/\s+/', ' ', $withoutCommentLines) ?? '';
+
+        preg_match_all('/\b(storePassword|keyPassword)\b/', $normalized, $matches, PREG_OFFSET_CAPTURE);
+        $segments = [];
+        foreach ($matches[0] as $index => [$matched, $start]) {
+            $end = strlen($normalized);
+            if (preg_match(
+                '/\b(?:storeFile|storePassword|keyAlias|keyPassword)\b|\}/',
+                $normalized,
+                $endMatch,
+                PREG_OFFSET_CAPTURE,
+                $start + strlen($matched)
+            ) === 1) {
+                $end = $endMatch[0][1];
             }
-            $current .= ($current === '' ? '' : ' ') . $trimmed;
-            // A trailing Elvis, comma, backslash or open paren continues the
-            // Groovy statement on the next line.
-            if (preg_match('/(?:\?:|,|\\\\|\()\s*$/', $trimmed) === 1) {
-                continue;
-            }
-            if (preg_match('/\b(storePassword|keyPassword)\b/', $current, $matches) === 1) {
-                $statements[$matches[1]] = $current;
-            }
-            $current = '';
+            $segments[$matches[1][$index][0]][] = substr($normalized, $start, $end - $start);
         }
 
-        $this->assertArrayHasKey('storePassword', $statements, 'build.gradle must configure storePassword');
-        $this->assertArrayHasKey('keyPassword', $statements, 'build.gradle must configure keyPassword');
+        return $segments;
+    }
 
-        return $statements;
+    /**
+     * Properties that set a literal password: a quoted string remains after
+     * every System.getenv("...") environment read is removed.
+     *
+     * @return list<string>
+     */
+    private static function literalPasswordProperties(string $gradle): array
+    {
+        $literal = [];
+        foreach (self::signingPasswordSegments($gradle) as $property => $segments) {
+            foreach ($segments as $segment) {
+                $withoutEnvReads = preg_replace(
+                    '/System\.getenv\(\s*(?:"[^"]*"|\'[^\']*\')\s*\)/',
+                    '',
+                    $segment
+                ) ?? '';
+                if (preg_match('/["\']/', $withoutEnvReads) === 1) {
+                    $literal[] = $property;
+                }
+            }
+        }
+
+        return array_values(array_unique($literal));
     }
 }
