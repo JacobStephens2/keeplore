@@ -10,8 +10,8 @@ require_once __DIR__ . '/classes/Items.php';
  * from one field list and read back into the Items module's input.
  *
  * item_form_html() takes the form's mode, 'create' or 'edit', and prepared
- * form data. The Item's values are the stored Item (or item_form_create_values()) with the
- * typed values laid over it after a rejected save. Tags may be a list
+ * form data. The Item's values are the stored Item (or item_form_create_values())
+ * with the typed values laid over it after a rejected save. Tags may be a list
  * (stored) or the typed string. Every value is escaped. An Interaction
  * frequency the Item does not have of its own, including a blank post,
  * leaves the value empty and shows the owner's default use interval as
@@ -50,6 +50,14 @@ function item_form_input(array $form): array {
     }
   }
   return $input;
+}
+
+/** Keep submitted values that can be displayed in their fields after a refusal. */
+function item_form_draft(array $item, array $input): array {
+  return array_replace($item, array_filter($input, static fn ($value, $field) =>
+    $value === null || is_scalar($value) || ($field === 'tags' && is_array($value)),
+    ARRAY_FILTER_USE_BOTH
+  ));
 }
 
 /** Create Item's starting values: the Items module's defaults, today's date and blanks. */

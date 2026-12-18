@@ -23,7 +23,7 @@ final class EditItemPage
      * Unavailable has no page data. Saved includes the ID for redirecting.
      * Render includes the draft form, any validation errors and all panels.
      */
-    public function open(int $id, ?array $form = null): array
+    public function readOrSave(int $id, ?array $submission = null): array
     {
         $items = new Items($this->db, $this->ownerId);
         $item = $items->find($id);
@@ -34,14 +34,14 @@ final class EditItemPage
         $defaultInterval = (new Preferences($this->db, $this->ownerId))->get()['default_use_interval'];
         $draft = $item;
         $errors = [];
-        if ($form !== null) {
-            $input = item_form_input($form);
+        if ($submission !== null) {
+            $input = item_form_input($submission);
             try {
                 $items->update($id, $input);
                 return ['status' => 'saved', 'item_id' => $id];
             } catch (ItemInvalid $invalid) {
                 $errors = $invalid->errors;
-                $draft = array_replace($item, $input);
+                $draft = item_form_draft($item, $input);
             } catch (OutOfBoundsException) {
                 return ['status' => 'unavailable'];
             }
@@ -79,7 +79,7 @@ final class EditItemPage
             'can_request_bgg_ratings' => bgg_thing_id_from_url($bggUrl) > 0,
             'uses' => $uses,
             'proposal_history' => $proposalHistory,
-            'merge_candidates' => $this->mergeCandidates($items->list(), $id, $draft['Title']),
+            'merge_candidates' => $this->mergeCandidates($items->list(), $id, $draft['Title'] ?? ''),
         ];
     }
 

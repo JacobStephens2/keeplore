@@ -10,7 +10,7 @@
     error_404();
   }
 
-  $page = (new EditItemPage($db, (int) $_SESSION['user_id']))->open($id, is_post_request() ? $_POST : null);
+  $page = (new EditItemPage($db, (int) $_SESSION['user_id']))->readOrSave($id, is_post_request() ? $_POST : null);
   if ($page['status'] === 'unavailable') {
     error_404();
   }

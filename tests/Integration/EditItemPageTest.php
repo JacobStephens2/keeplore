@@ -7,11 +7,13 @@ use DOMXPath;
 use EditItemPage;
 use Items;
 use mysqli_sql_exception;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\LocalPhpServer;
 use Tests\Support\LocalUiRoute;
 
 require_once __DIR__ . '/MySqlTestCase.php';
 require_once __DIR__ . '/../Support/LocalUiRoute.php';
+require_once PRIVATE_PATH . '/classes/Items.php';
 
 final class EditItemPageTest extends MySqlTestCase
 {
@@ -62,7 +64,7 @@ final class EditItemPageTest extends MySqlTestCase
 
     public function test_read_prepares_the_owners_complete_edit_item_page(): void
     {
-        $page = $this->page()->open(100);
+        $page = $this->page()->readOrSave(100);
 
         $this->assertSame('render', $page['status']);
         $this->assertSame([], $page['errors']);
@@ -90,8 +92,8 @@ final class EditItemPageTest extends MySqlTestCase
 
     public function test_refusal_displays_draft_fields_with_the_original_items_ratings_and_history(): void
     {
-        $stored = $this->page()->open(100);
-        $page = $this->page()->open(100, $this->refusedForm());
+        $stored = $this->page()->readOrSave(100);
+        $page = $this->page()->readOrSave(100, $this->refusedForm());
 
         $this->assertSame('render', $page['status']);
         $this->assertSame(['Interaction Frequency must be a positive number.'], $page['errors']);
@@ -108,12 +110,12 @@ final class EditItemPageTest extends MySqlTestCase
         foreach (['bgg_ratings', 'bgg_rating_editors', 'uses', 'proposal_history'] as $panel) {
             $this->assertSame($stored[$panel], $page[$panel], $panel);
         }
-        $this->assertSame($stored, $this->page()->open(100));
+        $this->assertSame($stored, $this->page()->readOrSave(100));
     }
 
     public function test_an_untyped_item_has_proposal_history_and_review_editors_without_a_link(): void
     {
-        $page = $this->page()->open(104);
+        $page = $this->page()->readOrSave(104);
 
         $this->assertSame('render', $page['status']);
         $this->assertNull($page['form']['item']['type_id']);
@@ -124,15 +126,36 @@ final class EditItemPageTest extends MySqlTestCase
         $this->assertSame([403], array_column($page['proposal_history'], 'id'));
     }
 
+    #[DataProvider('refusedTitles')]
+    public function test_refused_titles_still_render_the_page(array|null $title, string $error, ?string $displayedTitle): void
+    {
+        $page = $this->page()->readOrSave(100, ['Title' => $title, 'Notes' => 'Keep the rest of the draft']);
+
+        $this->assertSame('render', $page['status']);
+        $this->assertSame([$error], $page['errors']);
+        $this->assertSame($displayedTitle, $page['form']['item']['Title']);
+        $this->assertSame('Keep the rest of the draft', $page['form']['item']['Notes']);
+        $this->assertSame([402, 401], array_column($page['proposal_history'], 'id'));
+        $this->assertSame('Garden Game', (new Items($this->db, 1))->find(100)['Title']);
+    }
+
+    public static function refusedTitles(): array
+    {
+        return [
+            'array title' => [['draft'], 'Title must be a single value.', 'Garden Game'],
+            'null title' => [null, 'Title cannot be blank.', null],
+        ];
+    }
+
     public function test_save_changes_only_the_owned_item_and_skips_render_dependencies(): void
     {
         $page = $this->page();
         $this->db->query('RENAME TABLE item_bgg_ratings TO unavailable_ratings');
 
-        $this->assertSame(['status' => 'saved', 'item_id' => 100], $page->open(100, [
+        $this->assertSame(['status' => 'saved', 'item_id' => 100], $page->readOrSave(100, [
             'Title' => 'Saved title', 'type' => '11', 'tags' => 'new tag', 'item_id' => '200', 'user_id' => '2',
         ]));
-        $this->assertSame(['status' => 'saved', 'item_id' => 100], $page->open(100, []));
+        $this->assertSame(['status' => 'saved', 'item_id' => 100], $page->readOrSave(100, []));
         $owned = (new Items($this->db, 1))->find(100);
         $this->assertSame('Saved title', $owned['Title']);
         $this->assertSame(11, $owned['type_id']);
@@ -145,11 +168,11 @@ final class EditItemPageTest extends MySqlTestCase
         $page = $this->page();
         $this->db->query('RENAME TABLE users TO unavailable_users');
 
-        $this->assertSame(['status' => 'unavailable'], $page->open(999));
-        $this->assertSame(['status' => 'unavailable'], $page->open(200, ['Title' => 'Attempted write']));
+        $this->assertSame(['status' => 'unavailable'], $page->readOrSave(999));
+        $this->assertSame(['status' => 'unavailable'], $page->readOrSave(200, ['Title' => 'Attempted write']));
         $this->assertSame('Garden Game', (new Items($this->db, 2))->find(200)['Title']);
         try {
-            $page->open(100, ['Title' => 'Attempted write']);
+            $page->readOrSave(100, ['Title' => 'Attempted write']);
             $this->fail('The Preferences failure must propagate.');
         } catch (mysqli_sql_exception $error) {
             $this->assertStringContainsString('users', $error->getMessage());
@@ -269,6 +292,12 @@ final class EditItemPageTest extends MySqlTestCase
             $this->assertSame('10', $html->evaluate('string(//*[@id="requestBggData"]/@data-default-type-id)'));
             $this->assertSame('Table game', $html->evaluate('string(//*[@id="requestBggData"]/@data-default-type-name)'));
             $this->assertSame('11', $html->evaluate('string(//*[@id="requestBggData"]/@data-form-default-type-id)'));
+            foreach (['bggLookupStatus', 'bggConfirm', 'bggUseMatch', 'bggOtherMatches'] as $id) {
+                $this->assertSame(1, $html->query("//main//form//*[@id='$id']")->length, $id);
+            }
+            foreach (['bgg-default-type.js', 'new-bgg.js'] as $script) {
+                $this->assertSame(1, $html->query("//script[starts-with(@src, '/artifacts/$script?')]")->length);
+            }
 
             $refused = $server->request(self::CREATE, $headers, 'POST', http_build_query($this->refusedForm() + ['csrf_token' => $token]));
             $this->assertSame(200, $refused['status']);

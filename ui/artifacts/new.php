@@ -37,7 +37,7 @@ if(is_post_request()) {
       exit;
     }
     $errors = $invalid->errors;
-    $artifact = array_replace($artifact, $input);
+    $artifact = item_form_draft($artifact, $input);
   }
 
 }

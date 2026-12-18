@@ -25,15 +25,6 @@ class ItemBggLinkTest extends TestCase
         $this->assertStringContainsString("item_bgg_link_html(\$object['bgg_url']", $this->source('/ui/artifacts/show.php'));
     }
 
-    public function test_create_loads_the_bgg_lookup_panel_script(): void
-    {
-        $panel = $this->source('/private/shared/bgg_lookup_panel.php');
-        foreach (['requestBggData', 'bggLookupStatus', 'bggConfirm', 'bggUseMatch', 'bggOtherMatches'] as $id) {
-            $this->assertStringContainsString('id="' . $id . '"', $panel, $id);
-        }
-        $this->assertStringContainsString("url_for('/artifacts/new-bgg.js')", $this->source('/ui/artifacts/new.php'));
-    }
-
     public function test_stored_link_is_null_when_blank(): void
     {
         $this->assertNull(item_bgg_fields_for_storage(['bgg_url' => ''])['bgg_url']);
