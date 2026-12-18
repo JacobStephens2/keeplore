@@ -4,6 +4,8 @@ namespace Tests\Integration;
 
 use PHPUnit\Framework\TestCase;
 
+require_once PRIVATE_PATH . '/item_form.php';
+
 /**
  * Seam: item_form_html(), the Item form's rendering half, for Create Item
  * and Edit Item. Owner 1 has board-game (1) and film (2), and film is
@@ -13,52 +15,9 @@ final class ItemFormTest extends TestCase
 {
     private const HOSTILE = '"><script>alert(1)</script>';
 
-    private ?\mysqli $db = null;
-    private string $databaseName;
-
-    protected function setUp(): void
-    {
-        if (!getenv('KEEPLORE_TEST_DB_HOST')) {
-            $this->markTestSkipped('Set KEEPLORE_TEST_DB_HOST to run MySQL integration tests.');
-        }
-        mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
-        $this->db = new \mysqli(
-            getenv('KEEPLORE_TEST_DB_HOST'),
-            getenv('KEEPLORE_TEST_DB_USER') ?: 'root',
-            getenv('KEEPLORE_TEST_DB_PASSWORD') ?: '',
-            '',
-            (int) (getenv('KEEPLORE_TEST_DB_PORT') ?: 3306)
-        );
-        $this->databaseName = 'keeplore_test_' . bin2hex(random_bytes(6));
-        $this->db->query('CREATE DATABASE ' . $this->databaseName);
-        $this->db->select_db($this->databaseName);
-        $this->db->set_charset('utf8mb4');
-        $this->runSql(file_get_contents(__DIR__ . '/fixtures/proposals.sql'));
-        $this->db->query('ALTER TABLE types ADD COLUMN user_id INT NULL');
-        $this->db->query('UPDATE types SET user_id = 1');
-        $this->runSql(file_get_contents(PROJECT_PATH . '/database/migrations/add-user-bgg-default-type.sql'));
-        $this->db->query('UPDATE users SET bgg_default_type_id = 2 WHERE id = 1');
-        if (!defined('DEFAULT_TYPE')) {
-            define('DEFAULT_TYPE', 1);
-        }
-        require_once PRIVATE_PATH . '/item_form.php';
-        $GLOBALS['db'] = $this->db;
-        $_SESSION = ['user_id' => 1];
-    }
-
-    protected function tearDown(): void
-    {
-        $_SESSION = [];
-        unset($GLOBALS['db']);
-        if ($this->db !== null) {
-            $this->db->query('DROP DATABASE ' . $this->databaseName);
-            $this->db->close();
-        }
-    }
-
     public function test_create_renders_its_fields_in_the_shared_order(): void
     {
-        $html = item_form_html('create', item_form_create_values(), 90);
+        $html = $this->render('create', item_form_create_values(), 90);
 
         $this->assertFieldOrder(
             ['Title', 'requestBggData', 'image_url', 'bgg_url', 'bgg_player_votes', 'bgg_age_basis', 'BGG_Rat', 'itemPicturePreview',
@@ -68,7 +27,7 @@ final class ItemFormTest extends TestCase
         $this->assertMatchesRegularExpression('/id="Title" autofocus/', $html);
         $this->assertStringContainsString('<label for="Title">Name</label>', $html);
         $this->assertMatchesRegularExpression('/<input type="hidden" name="bgg_url" id="bgg_url"/', $html);
-        $this->assertStringContainsString('data-default-type-id="2" data-default-type-name="film" data-form-default-type-id="' . DEFAULT_TYPE . '"', $html);
+        $this->assertStringContainsString('data-default-type-id="2" data-default-type-name="film" data-form-default-type-id="1"', $html);
         $this->assertMatchesRegularExpression('/<img[^>]*id="bggMatchImage"/', $html);
         $this->assertStringContainsString('<label for="Yr">Year</label>', $html);
         $this->assertStringNotContainsString('data-keep-title', $html);
@@ -80,7 +39,7 @@ final class ItemFormTest extends TestCase
 
     public function test_create_starts_from_the_item_defaults_and_today(): void
     {
-        $html = item_form_html('create', item_form_create_values(), 90);
+        $html = $this->render('create', item_form_create_values(), 90);
 
         $this->assertMatchesRegularExpression('/id="is_kept" value="1" checked/', $html);
         $this->assertStringContainsString('id="Acq" value="' . app_today() . '"', $html);
@@ -91,11 +50,23 @@ final class ItemFormTest extends TestCase
         $this->assertStringContainsString('id="MxP" value="1"', $html);
         $this->assertStringContainsString('id="age" value="0"', $html);
         $this->assertStringContainsString('id="SS" aria-describedby="ss-hint" value=""', $html);
+        $this->assertStringContainsString('name="type" id="type" value="1"', $html);
+    }
+
+    public function test_type_search_only_selects_an_exact_id_from_the_supplied_choices(): void
+    {
+        $html = $this->render('edit', ['type_id' => '01']);
+        $this->assertStringContainsString('name="type" id="type" value=""', $html);
+        $this->assertMatchesRegularExpression('/data-id="1".*data-id="2"/s', $html);
+
+        $html = $this->render('create', item_form_create_values(), defaultTypeId: 3);
+        $this->assertStringContainsString('name="type" id="type" value=""', $html);
+        $this->assertStringNotContainsString('data-id="3"', $html);
     }
 
     public function test_edit_renders_its_fields_in_the_shared_order(): void
     {
-        $html = item_form_html('edit', $this->storedItem(), 90);
+        $html = $this->render('edit', $this->storedItem(), 90);
 
         $this->assertFieldOrder(
             ['Title', 'is_kept', 'to_get_rid_of', 'type_search', 'tags', 'Acq', 'interaction_frequency_days', 'SS', 'age',
@@ -120,8 +91,8 @@ final class ItemFormTest extends TestCase
 
     public function test_the_form_marks_what_a_match_keeps_replaces_and_a_hand_edit_clears(): void
     {
-        $create = item_form_html('create', item_form_create_values(), 90);
-        $edit = item_form_html('edit', $this->storedItem(), 90);
+        $create = $this->render('create', item_form_create_values(), 90);
+        $edit = $this->render('edit', $this->storedItem(), 90);
 
         $this->assertDoesNotMatchRegularExpression('/id="Title"[^>]*data-bgg-keep/', $create);
         $this->assertMatchesRegularExpression('/id="Title"[^>]*data-bgg-keep/', $edit);
@@ -146,7 +117,7 @@ final class ItemFormTest extends TestCase
 
     public function test_edit_puts_the_vote_basis_under_each_bgg_field(): void
     {
-        $html = item_form_html('edit', $this->storedItem(), 90);
+        $html = $this->render('edit', $this->storedItem(), 90);
 
         foreach (['SS' => 'sweet_spot', 'age' => 'age', 'MnP' => 'players', 'MxP' => 'players'] as $id => $group) {
             $this->assertMatchesRegularExpression(
@@ -160,7 +131,7 @@ final class ItemFormTest extends TestCase
 
     public function test_every_checkbox_posts_an_explicit_no(): void
     {
-        $html = item_form_html('edit', ['is_kept' => 0, 'to_get_rid_of' => 1, 'is_in_secondary_collection' => 1] + $this->storedItem(), 90);
+        $html = $this->render('edit', ['is_kept' => 0, 'to_get_rid_of' => 1, 'is_in_secondary_collection' => 1] + $this->storedItem(), 90);
 
         foreach (['is_kept', 'to_get_rid_of', 'is_in_secondary_collection'] as $box) {
             $this->assertStringContainsString('<input type="hidden" name="' . $box . '" value="0" />', $html, $box);
@@ -172,14 +143,14 @@ final class ItemFormTest extends TestCase
 
     public function test_edit_shows_the_default_interval_as_a_placeholder_when_the_item_has_none(): void
     {
-        $html = item_form_html('edit', ['interaction_frequency_days' => null] + $this->storedItem(), 45);
+        $html = $this->render('edit', ['interaction_frequency_days' => null] + $this->storedItem(), 45);
 
         $this->assertBlankFrequency($html, '45');
     }
 
     public function test_edit_shows_a_stored_interval_as_the_value(): void
     {
-        $html = item_form_html('edit', $this->storedItem(), 90);
+        $html = $this->render('edit', $this->storedItem(), 90);
 
         $this->assertMatchesRegularExpression('/id="interaction_frequency_days"[^>]*value="60"/', $html);
         $this->assertDoesNotMatchRegularExpression('/id="interaction_frequency_days"[^>]*value=""/', $html);
@@ -187,7 +158,7 @@ final class ItemFormTest extends TestCase
 
     public function test_edit_shows_a_stored_interval_even_when_it_equals_the_default(): void
     {
-        $html = item_form_html('edit', ['interaction_frequency_days' => 90] + $this->storedItem(), 90);
+        $html = $this->render('edit', ['interaction_frequency_days' => 90] + $this->storedItem(), 90);
 
         $this->assertMatchesRegularExpression('/id="interaction_frequency_days"[^>]*value="90"/', $html);
         $this->assertDoesNotMatchRegularExpression('/id="interaction_frequency_days"[^>]*value=""/', $html);
@@ -198,7 +169,7 @@ final class ItemFormTest extends TestCase
     {
         $typed = item_form_input(['interaction_frequency_days' => '']);
         $base = $mode === 'create' ? item_form_create_values() : $this->storedItem();
-        $html = item_form_html($mode, array_replace($base, $typed), 45);
+        $html = $this->render($mode, array_replace($base, $typed), 45);
 
         $this->assertBlankFrequency($html, '45');
     }
@@ -208,7 +179,7 @@ final class ItemFormTest extends TestCase
     {
         $fields = ['Title', 'tags', 'Acq', 'interaction_frequency_days', 'SS', 'Age', 'MnP', 'MxP', 'MnT', 'MxT', 'Yr', 'Notes', 'bgg_player_votes', 'bgg_age_basis'];
         $base = $mode === 'create' ? item_form_create_values() : $this->storedItem();
-        $html = item_form_html($mode, array_fill_keys($fields, self::HOSTILE) + $base, 90);
+        $html = $this->render($mode, array_fill_keys($fields, self::HOSTILE) + $base, 90);
 
         $this->assertStringNotContainsString('<script>alert', $html);
         $this->assertStringContainsString('&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;', $html);
@@ -224,7 +195,7 @@ final class ItemFormTest extends TestCase
             'is_kept' => '0',
         ]);
         $base = $mode === 'create' ? item_form_create_values() : $this->storedItem();
-        $html = item_form_html($mode, array_replace($base, $typed), 90);
+        $html = $this->render($mode, array_replace($base, $typed), 90);
 
         $this->assertStringContainsString('id="Title"' . ($mode === 'create' ? ' autofocus' : '') . ' value="Quelf"', $html);
         $this->assertStringContainsString('<input type="hidden" name="type" id="type" value="2" />', $html);
@@ -283,13 +254,13 @@ final class ItemFormTest extends TestCase
         $this->assertSame($ids, array_keys($sorted));
     }
 
-    private function runSql(string $sql): void
+    private function render(string $mode, array $item, float $defaultInterval = 90, int $defaultTypeId = 1): string
     {
-        $this->db->multi_query($sql);
-        do {
-            if ($result = $this->db->store_result()) {
-                $result->free();
-            }
-        } while ($this->db->more_results() && $this->db->next_result());
+        $types = [['id' => 1, 'name' => 'board-game'], ['id' => 2, 'name' => 'film']];
+        $form = ['item' => $item, 'default_interval' => $defaultInterval, 'types' => $types];
+        if ($mode === 'create') {
+            $form += ['default_type_id' => $defaultTypeId, 'bgg_default_type' => $types[1]];
+        }
+        return item_form_html($mode, $form);
     }
 }

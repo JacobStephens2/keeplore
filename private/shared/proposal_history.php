@@ -1,7 +1,3 @@
-<?php
-require_once(PRIVATE_PATH . '/classes/ProposalOutcomes.php');
-$proposalHistory = (new ProposalOutcomes($db, (int) $_SESSION['user_id']))->history((int) $artifact['id']);
-?>
 <section id="proposal-history">
     <h2>Proposal history</h2>
     <p><a href="<?php echo url_for('/proposals/index.php'); ?>">Compare proposal outcomes across items</a></p>
@@ -15,7 +11,7 @@ $proposalHistory = (new ProposalOutcomes($db, (int) $_SESSION['user_id']))->hist
                     <?php foreach ($proposalHistory as $proposal) { ?>
                         <tr>
                             <td><?php echo h($proposal['proposal_date']); ?></td>
-                            <td><?php echo h(ProposalOutcomes::OUTCOMES[$proposal['outcome']]); ?></td>
+                            <td><?php echo h($proposal['outcome_label']); ?></td>
                             <td><?php echo h($proposal['chosen_item_name'] ?: '—'); ?></td>
                             <td><?php echo h(implode(', ', array_column($proposal['participants'], 'name')) ?: '—'); ?></td>
                             <td class="proposal-note"><?php echo h($proposal['note']); ?></td>

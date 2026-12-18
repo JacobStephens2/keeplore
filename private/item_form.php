@@ -2,7 +2,6 @@
 
 require_once __DIR__ . '/functions.php';
 require_once __DIR__ . '/kept_status.php';
-require_once __DIR__ . '/item_types.php';
 require_once __DIR__ . '/app_day.php';
 require_once __DIR__ . '/classes/Items.php';
 
@@ -10,9 +9,9 @@ require_once __DIR__ . '/classes/Items.php';
  * The Item form: the Item fields Create Item and Edit Item share, rendered
  * from one field list and read back into the Items module's input.
  *
- * item_form_html() takes the form's mode, 'create' or 'edit', and the
- * Item's values: the stored Item (or item_form_create_values()) with the
- * typed values laid over it after a rejected save. Tags may be a list
+ * item_form_html() takes the form's mode, 'create' or 'edit', and prepared
+ * form data. The Item's values are the stored Item (or item_form_create_values())
+ * with the typed values laid over it after a rejected save. Tags may be a list
  * (stored) or the typed string. Every value is escaped. An Interaction
  * frequency the Item does not have of its own, including a blank post,
  * leaves the value empty and shows the owner's default use interval as
@@ -26,9 +25,8 @@ require_once __DIR__ . '/classes/Items.php';
  * BGG vote basis under each BGG-filled field.
  *
  * Every checkbox posts an explicit 0 through a hidden input, so
- * item_form_input() needs no mode. Rendering reads the session owner's
- * types (and on Create their Type for BoardGameGeek items) through the
- * global $db, as the shared type search does.
+ * item_form_input() needs no mode. The caller supplies owned Type choices
+ * and, on Create, the configured fallback and the Type for BoardGameGeek items.
  */
 
 /** Each posted field and the Items module's input key it fills. */
@@ -54,6 +52,14 @@ function item_form_input(array $form): array {
   return $input;
 }
 
+/** Keep submitted values that can be displayed in their fields after a refusal. */
+function item_form_draft(array $item, array $input): array {
+  return array_replace($item, array_filter($input, static fn ($value, $field) =>
+    $value === null || is_scalar($value) || ($field === 'tags' && is_array($value)),
+    ARRAY_FILTER_USE_BOTH
+  ));
+}
+
 /** Create Item's starting values: the Items module's defaults, today's date and blanks. */
 function item_form_create_values(): array {
   return [
@@ -63,12 +69,26 @@ function item_form_create_values(): array {
   ] + Items::DEFAULTS;
 }
 
-/** The Item fields, escaped, for $mode 'create' or 'edit'. */
-function item_form_html(string $mode, array $item, $default_interval): string {
+/**
+ * @param array{item: array, default_interval: float, types: array, default_type_id?: int, bgg_default_type?: ?array} $form
+ */
+function item_form_html(string $mode, array $form): string {
   if (!in_array($mode, ['create', 'edit'], true)) {
     throw new InvalidArgumentException("Unknown Item form mode: {$mode}");
   }
   $create = $mode === 'create';
+  $item = $form['item'];
+  $type_id = $item['type_id'] ?? '';
+  $type_ids_by_name = array_column($form['types'], 'id', 'name');
+  $bgg_default_type = null;
+  $bgg_form_default_type_id = '';
+  if ($create) {
+    $bgg_default_type = $form['bgg_default_type'] ?? null;
+    $bgg_form_default_type_id = $form['default_type_id'] ?? '';
+    if ($type_id === '') {
+      $type_id = $bgg_form_default_type_id;
+    }
+  }
   $value = fn($key) => h((string) ($item[$key] ?? ''));
   $checkbox = function ($name, $label, $checked, $span = false) {
     return '<div class="form-field form-field-check' . ($span ? ' form-field-span' : '') . '">'
@@ -109,9 +129,6 @@ function item_form_html(string $mode, array $item, $default_interval): string {
 
       <div class="form-field form-field-span">
         <?php
-          global $db;
-          $bgg_default_type = (new Types($db, (int) $_SESSION['user_id']))->bggDefault();
-          $bgg_form_default_type_id = DEFAULT_TYPE;
           include SHARED_PATH . '/bgg_lookup_panel.php';
           $preview_url = normalize_item_image_url($item['image_url'] ?? '');
         ?>
@@ -132,13 +149,7 @@ function item_form_html(string $mode, array $item, $default_interval): string {
 
 <?php } ?>
       <div class="form-field">
-        <?php
-          $type_id = $item['type_id'] ?? '';
-          if ($create && ($type_id === '' || $type_id === null)) {
-            $type_id = DEFAULT_TYPE;
-          }
-          require SHARED_PATH . '/artifact_type_search.php';
-        ?>
+        <?php require SHARED_PATH . '/artifact_type_search.php'; ?>
       </div>
 
 <?php if (!$create) { echo $tags_field; ?>
@@ -154,7 +165,7 @@ function item_form_html(string $mode, array $item, $default_interval): string {
         <input type="number" step="0.1" name="interaction_frequency_days" id="interaction_frequency_days"
           onwheel="this.blur()"
           aria-describedby="interaction_frequency_days-hint"
-          placeholder="<?php echo h((string) $default_interval); ?>"
+          placeholder="<?php echo h((string) $form['default_interval']); ?>"
           value="<?php echo $own_interval ? h((string) $interval) : ''; ?>"
         >
         <p id="interaction_frequency_days-hint" class="form-field-hint">Leave this blank to follow your default. It keeps following that default after you change it.</p>

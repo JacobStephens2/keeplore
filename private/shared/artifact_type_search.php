@@ -1,7 +1,4 @@
 <?php
-  global $db;
-  $type_ids_by_name = array_column((new Types($db, (int) $_SESSION['user_id']))->all(), 'id', 'name');
-
   // Only one of the user's types is preselected: an id they don't own (such
   // as a configured default type from another account) posts no type.
   $wanted_type_id = isset($type_id) ? (string) $type_id : '';

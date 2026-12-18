@@ -56,19 +56,6 @@ class BggDefaultTypeTest extends TestCase
         );
     }
 
-    public function test_create_item_carries_the_owners_type_for_bgg_items_on_the_button(): void
-    {
-        $page = (string) file_get_contents(PROJECT_PATH . '/ui/artifacts/new.php');
-        $panel = (string) file_get_contents(PROJECT_PATH . '/private/shared/bgg_lookup_panel.php');
-
-        // The Item form puts the type on the button: tests/Integration/ItemFormTest.php.
-        $this->assertStringContainsString('bgg-default-type.js', $page);
-        $this->assertStringContainsString('data-default-type-id=', $panel);
-        $this->assertStringContainsString("(new Types(\$db, (int) \$_SESSION['user_id']))->bggDefault()", (string) file_get_contents(PROJECT_PATH . '/private/item_form.php'));
-        $this->assertStringContainsString('data-form-default-type-id=', $panel);
-        $this->assertStringNotContainsString('initialTypeId', (string) file_get_contents(PROJECT_PATH . '/ui/artifacts/new-bgg.js'));
-    }
-
     /**
      * @param array<string, string> $dataset
      * @return array{applied: bool, type: string, search: string}
