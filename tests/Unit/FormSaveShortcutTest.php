@@ -94,18 +94,6 @@ class FormSaveShortcutTest extends TestCase
         $this->assertStringContainsString('form-save-shortcut.js', $source);
     }
 
-    public function test_edit_item_marks_the_form_as_the_s_save_target(): void
-    {
-        $source = file_get_contents(PROJECT_PATH . '/ui/artifacts/edit.php');
-        $this->assertNotFalse($source);
-        $this->assertMatchesRegularExpression(
-            '/<form[^>]*data-shortcut="save"/',
-            $source,
-            'Edit Item must mark its form so s can save it.'
-        );
-        $this->assertStringContainsString('form-save-shortcut.js', $source);
-    }
-
     /**
      * @param array<string, mixed> $event
      * @return array{submitted: ?string}

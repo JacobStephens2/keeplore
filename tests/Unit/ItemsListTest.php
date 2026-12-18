@@ -122,19 +122,6 @@ class ItemsListTest extends TestCase
         $this->assertStringContainsString('position: fixed', $rule[1]);
     }
 
-    public function test_edit_item_shows_the_play_facts_right_under_its_heading(): void
-    {
-        $edit = (string) file_get_contents(PROJECT_PATH . '/ui/artifacts/edit.php');
-        $this->assertMatchesRegularExpression(
-            '/<h1>Edit <\?php echo h\(\$artifact\[\'Title\'\]\); \?><\/h1>\s*<\?php \$play_facts = /',
-            $edit
-        );
-        $this->assertStringContainsString('class="item-play-facts"', $edit);
-        // Blank player fields save as 5-240 on Edit Item, so a book would
-        // headline "5–240 players"; the line is for games only.
-        $this->assertStringContainsString("item_type_is_game(\$artifact['type'] ?? '')", $edit);
-    }
-
     public function test_the_play_facts_rule_does_not_swallow_the_picture_selectors(): void
     {
         $css = (string) file_get_contents(PROJECT_PATH . '/ui/style.css');

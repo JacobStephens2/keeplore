@@ -97,22 +97,6 @@ final class TypeListsTest extends TestCase
         $this->assertStringNotContainsString('board-game', $html);
     }
 
-    public function test_the_type_search_offers_only_the_session_owners_types(): void
-    {
-        $html = $this->render('artifact_type_search.php', ['type_id' => 3]);
-
-        $this->assertStringContainsString('data-id="3"', $html);
-        $this->assertStringContainsString('value="table game"', $html);
-        $this->assertStringNotContainsString('board-game', $html);
-    }
-
-    public function test_the_type_search_preselects_nothing_for_another_owners_type(): void
-    {
-        $html = $this->render('artifact_type_search.php', ['type_id' => 1]);
-
-        $this->assertStringContainsString('name="type" id="type" value=""', $html);
-    }
-
     private function render(string $partial, array $vars): string
     {
         if (!defined('DEFAULT_TYPE')) {

@@ -4,7 +4,8 @@ require_login();
 
 require_once(PRIVATE_PATH . '/item_form.php');
 
-$default_interval = (new Preferences($db, (int) $_SESSION['user_id']))->get()['default_use_interval'];
+$owner_id = (int) $_SESSION['user_id'];
+$default_interval = (new Preferences($db, $owner_id))->get()['default_use_interval'];
 
 $artifact = item_form_create_values();
 
@@ -14,7 +15,7 @@ if(is_post_request()) {
   $input = item_form_input($_POST);
 
   try {
-    $new_id = (new Items($db, (int) $_SESSION['user_id']))->create($input);
+    $new_id = (new Items($db, $owner_id))->create($input);
 
     if ($is_ajax) {
       header('Content-Type: application/json');
@@ -40,6 +41,15 @@ if(is_post_request()) {
   }
 
 }
+
+$types = new Types($db, $owner_id);
+$form = [
+  'item' => $artifact,
+  'default_interval' => $default_interval,
+  'types' => $types->all(),
+  'default_type_id' => DEFAULT_TYPE,
+  'bgg_default_type' => $types->bggDefault(),
+];
 
 $page_title = 'Create Item';include(SHARED_PATH . '/header.php');
 
@@ -85,7 +95,7 @@ $page_title = 'Create Item';include(SHARED_PATH . '/header.php');
         <button type="submit">Create Item <kbd>s</kbd></button>
       </div>
 
-      <?php echo item_form_html('create', $artifact, $default_interval); ?>
+      <?php echo item_form_html('create', $form); ?>
 
       <div id="operations" class="form-field-span create-item-submit">
         <button type="submit">Create Item <kbd>s</kbd></button>

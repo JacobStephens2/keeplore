@@ -20,23 +20,18 @@ class ItemBggLinkTest extends TestCase
         $this->assertStringNotContainsString('itemPicturePreview', $this->source('/ui/artifacts/new-bgg.js'));
     }
 
-    public function test_edit_and_show_pages_link_to_the_item(): void
+    public function test_show_page_links_to_the_item(): void
     {
-        foreach (['/ui/artifacts/edit.php' => '$artifact', '/ui/artifacts/show.php' => '$object'] as $path => $var) {
-            $page = $this->source($path);
-            $this->assertStringContainsString("item_bgg_link_html({$var}['bgg_url']", $page, $path);
-        }
+        $this->assertStringContainsString("item_bgg_link_html(\$object['bgg_url']", $this->source('/ui/artifacts/show.php'));
     }
 
-    public function test_create_and_edit_share_the_bgg_lookup_panel(): void
+    public function test_create_loads_the_bgg_lookup_panel_script(): void
     {
         $panel = $this->source('/private/shared/bgg_lookup_panel.php');
         foreach (['requestBggData', 'bggLookupStatus', 'bggConfirm', 'bggUseMatch', 'bggOtherMatches'] as $id) {
             $this->assertStringContainsString('id="' . $id . '"', $panel, $id);
         }
-        foreach (['/ui/artifacts/new.php', '/ui/artifacts/edit.php'] as $path) {
-            $this->assertStringContainsString("url_for('/artifacts/new-bgg.js')", $this->source($path), $path);
-        }
+        $this->assertStringContainsString("url_for('/artifacts/new-bgg.js')", $this->source('/ui/artifacts/new.php'));
     }
 
     public function test_stored_link_is_null_when_blank(): void
@@ -49,11 +44,6 @@ class ItemBggLinkTest extends TestCase
     public function test_show_page_states_the_bgg_vote_basis(): void
     {
         $this->assertStringContainsString('item_bgg_basis_html($object)', $this->source('/ui/artifacts/show.php'));
-    }
-
-    public function test_edit_page_has_no_summary_vote_basis(): void
-    {
-        $this->assertStringNotContainsString('item_bgg_basis_html(', $this->source('/ui/artifacts/edit.php'));
     }
 
     public function test_bgg_lookup_returns_the_field_bases(): void

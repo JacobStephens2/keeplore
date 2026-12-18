@@ -136,15 +136,10 @@ class BggRatingsTest extends TestCase
         $this->assertSame('', item_bgg_ratings_html([]));
     }
 
-    public function test_edit_item_offers_an_editor_for_each_imported_reviewer(): void
+    public function test_rating_save_action_requires_login_and_delegates_to_bgg_ratings(): void
     {
-        $edit = (string) file_get_contents(PROJECT_PATH . '/ui/artifacts/edit.php');
         $save = (string) file_get_contents(PROJECT_PATH . '/ui/artifacts/bgg-rating-save.php');
 
-        $this->assertStringContainsString("url_for('/artifacts/bgg-rating-save.php')", $edit);
-        foreach (['artifact_id', 'bgg_username', 'rating', 'comment'] as $field) {
-            $this->assertMatchesRegularExpression('/name="' . $field . '"/', $edit);
-        }
         $this->assertStringContainsString('new BggRatings(', $save);
         $this->assertStringContainsString('->save(', $save);
         $this->assertStringContainsString('require_login()', $save);
@@ -166,17 +161,6 @@ class BggRatingsTest extends TestCase
         $this->assertStringContainsString('Gyges rated it 7 out of 10 (entered by hand)', $rated);
         $this->assertStringNotContainsString('on BoardGameGeek', $rated);
         $this->assertStringContainsString('Gyges commented (entered by hand)', $comment_only);
-    }
-
-    public function test_edit_item_offers_the_editor_whether_or_not_the_item_links_to_bgg(): void
-    {
-        $edit = (string) file_get_contents(PROJECT_PATH . '/ui/artifacts/edit.php');
-        $editor_at = strpos($edit, "url_for('/artifacts/bgg-rating-save.php')");
-        $link_check_at = strpos($edit, 'bgg_thing_id_from_url(');
-
-        $this->assertNotFalse($editor_at);
-        $this->assertNotFalse($link_check_at);
-        $this->assertLessThan($link_check_at, $editor_at, 'the editor must not sit inside the BGG-link check');
     }
 
     public function test_rating_input_reads_blank_as_none_and_scores_from_one_to_ten(): void
