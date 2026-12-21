@@ -62,8 +62,13 @@ final class AndroidAssetLinksTest extends TestCase
         $noMatch = json_encode([
             ['target' => ['package_name' => 'app.other', 'sha256_cert_fingerprints' => ['00:11']]],
         ]);
+        $samePackageTwice = json_encode([
+            ['target' => ['package_name' => 'app.keeplore', 'sha256_cert_fingerprints' => ['22:33']]],
+            ['target' => ['package_name' => 'app.keeplore', 'sha256_cert_fingerprints' => ['44:55', '66:77']]],
+        ]);
 
         return [
+            'a second statement for the same package' => [$samePackageTwice, ['22:33', '44:55', '66:77']],
             'the matching package after another package' => [$otherFirst, ['22:33', '44:55']],
             'no matching package' => [$noMatch, null],
             'no links at all' => ['[]', null],
@@ -93,12 +98,16 @@ final class AndroidAssetLinksTest extends TestCase
     {
         $links = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
 
+        $fingerprints = null;
         foreach ($links as $link) {
             if (($link['target']['package_name'] ?? null) === $package) {
-                return $link['target']['sha256_cert_fingerprints'];
+                $fingerprints = array_merge(
+                    $fingerprints ?? [],
+                    $link['target']['sha256_cert_fingerprints'] ?? []
+                );
             }
         }
 
-        return null;
+        return $fingerprints;
     }
 }
