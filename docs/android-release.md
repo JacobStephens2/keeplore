@@ -80,11 +80,12 @@ the new signing values (#356, set 2026-12-21):
   Actions secrets. Never write it in `capacitor/android/app/build.gradle`,
   docs or any other tracked file, and do not reuse a password that appeared in
   this repository before.
-- `KEEPLORE_ANDROID_KEY_PASSWORD`: only needed if the key password differs from
-  the keystore password. The new PKCS12 keystore uses one password for both,
-  so this secret holds the same value as `KEEPLORE_ANDROID_KEYSTORE_PASSWORD`
-  (#356); the build also falls back to the keystore password when it is unset.
-  The same Actions-secrets-only rule applies.
+- `KEEPLORE_ANDROID_KEY_PASSWORD`: the key password, from `keystore.properties`
+  in the signing directory. The new PKCS12 keystore uses one password for
+  both, so this secret holds the same value as
+  `KEEPLORE_ANDROID_KEYSTORE_PASSWORD` (#356): when the password rotates,
+  update both secrets. The build also falls back to the keystore password
+  when this secret is unset. The same Actions-secrets-only rule applies.
 
 The workflow checks the certificate against the first `app.keeplore`
 fingerprint in `ui/.well-known/assetlinks.json` before building, which is the
