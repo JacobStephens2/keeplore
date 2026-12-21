@@ -35,19 +35,19 @@ jobs:
           cache: npm
           cache-dependency-path: capacitor/package-lock.json
 
-      - name: Restore and check the existing release identity
+      - name: Restore and check the release identity
         env:
           KEYSTORE_B64: ${{ secrets.KEEPLORE_ANDROID_KEYSTORE_B64 }}
         run: |
           set -euo pipefail
-          : "${KEYSTORE_B64:?Configure KEEPLORE_ANDROID_KEYSTORE_B64 with the existing release keystore}"
+          : "${KEYSTORE_B64:?Configure KEEPLORE_ANDROID_KEYSTORE_B64 with the release keystore}"
           : "${KEEPLORE_ANDROID_KEYSTORE_PASSWORD:?Configure KEEPLORE_ANDROID_KEYSTORE_PASSWORD}"
           umask 077
           printf '%s' "$KEYSTORE_B64" | base64 --decode > "$KEEPLORE_ANDROID_KEYSTORE"
           actual=$(keytool -exportcert -keystore "$KEEPLORE_ANDROID_KEYSTORE" \
             -alias artifact-manager -storepass:env KEEPLORE_ANDROID_KEYSTORE_PASSWORD \
             | sha256sum | cut -d ' ' -f 1)
-          expected=$(node -e 'const links = require("./ui/.well-known/assetlinks.json"); console.log(links.find(link => link.target.package_name === "app.keeplore").target.sha256_cert_fingerprints[0].replaceAll(":", "").toLowerCase())')
+          expected=$(node -e 'const links = require("./ui/.well-known/assetlinks.json"); const fingerprints = links.filter(link => link.target?.package_name === "app.keeplore").flatMap(link => link.target.sha256_cert_fingerprints ?? []); if (fingerprints.length !== 1) { console.error(`assetlinks.json must trust exactly one certificate for app.keeplore, found ${fingerprints.length}.`); process.exit(1); } console.log(fingerprints[0].replaceAll(":", "").toLowerCase())')
           [[ "$actual" == "$expected" ]] || { echo "The keystore does not match Keeplore's release certificate."; exit 1; }
 
       - name: Check the release version
@@ -108,7 +108,7 @@ jobs:
 
           - Version: $VERSION, package: app.keeplore
           - Loads https://keeplore.app with native due-date notifications and App Links
-          - Signed with the existing Keeplore certificate so it upgrades the 2.1.0 app
+          - Signed with the replacement Keeplore certificate (the signing identity changed after 2.1.1): if you still have 2.1.0 or 2.1.1, uninstall it first
 
           Download the APK for direct installation. The AAB is included for store distribution.
           SHA256SUMS contains the checksums of both downloads.
