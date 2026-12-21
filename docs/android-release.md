@@ -23,9 +23,10 @@ value). Its certificate SHA-256 fingerprint is published first for
 `app.keeplore` in `ui/.well-known/assetlinks.json`, which
 `tests/Unit/AndroidAssetLinksTest.php` pins. The previous certificate stays
 listed second so an installed 2.1.0 keeps working App Links until the old
-material is retired (#358). The repository secrets still need the new values
-(#356) and a signed build still needs checking (#357), so the release is
-pending those steps. Back up the signing directory somewhere safe and
+material is retired (#358). The repository Actions secrets now hold the new
+keystore and passwords (#356, set 2026-12-21 from the signing directory).
+A signed build still needs checking (#357), so the release is pending that
+step. Back up the signing directory somewhere safe and
 offline: it is the only copy of the new signing identity, and losing it
 means the app can never be updated under this certificate.
 
@@ -69,7 +70,8 @@ python3 capacitor/test-android-icons.py /tmp/keeplore-icon-test/keeplore-v2.1.0.
 The **Release Keeplore Android** workflow builds and checks the APK and AAB, then
 publishes them with `SHA256SUMS` under a version tag at the selected commit.
 
-Before running it, configure these repository Actions secrets:
+Before running it, configure these repository Actions secrets. They now hold
+the new signing values (#356, set 2026-12-21):
 
 - `KEEPLORE_ANDROID_KEYSTORE_B64`: base64 of the new `keeplore-release.jks`
   in the signing directory (#355), with the `artifact-manager` alias.
@@ -78,10 +80,12 @@ Before running it, configure these repository Actions secrets:
   Actions secrets. Never write it in `capacitor/android/app/build.gradle`,
   docs or any other tracked file, and do not reuse a password that appeared in
   this repository before.
-- `KEEPLORE_ANDROID_KEY_PASSWORD`: only needed if the key password differs from
-  the keystore password. The new PKCS12 keystore uses one password for both,
-  so this can stay unset and the build falls back to the keystore password.
-  The same Actions-secrets-only rule applies.
+- `KEEPLORE_ANDROID_KEY_PASSWORD`: the key password, from `keystore.properties`
+  in the signing directory. The new PKCS12 keystore uses one password for
+  both, so this secret holds the same value as
+  `KEEPLORE_ANDROID_KEYSTORE_PASSWORD` (#356): when the password rotates,
+  update both secrets. The build also falls back to the keystore password
+  when this secret is unset. The same Actions-secrets-only rule applies.
 
 The workflow checks the certificate against the first `app.keeplore`
 fingerprint in `ui/.well-known/assetlinks.json` before building, which is the
