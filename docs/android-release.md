@@ -25,13 +25,13 @@ value). Its certificate SHA-256 fingerprint is published first for
 listed second so an installed 2.1.0 keeps working App Links until the old
 material is retired (#358). The repository Actions secrets now hold the new
 keystore and passwords (#356, set 2026-12-21 from the signing directory).
-A checked signed build with these credentials succeeded on 2026-12-21 (#357):
-`test lint assembleRelease bundleRelease` passed locally from the signing
-directory, the signed APK and AAB both carry that certificate,
-and the K icon check passed on the release APK. Back up the signing
-directory somewhere safe and offline: it is the only copy of the new
-signing identity, and losing it
-means the app can never be updated under this certificate.
+A signed build using the keystore in the signing directory succeeded on
+2026-12-21 (#357): `./gradlew --no-daemon test lint assembleRelease
+bundleRelease` passed locally, the signed APK and AAB both carry the new
+certificate, and the K icon check passed on the release APK. Back up the
+signing directory somewhere safe and offline: it is the only copy of the
+new signing identity, and losing it means the app can never be updated
+under this certificate.
 
 ## Verify the packaged icon
 
