@@ -7,27 +7,27 @@ is 2.1.0 (`versionCode` 9).
 
 Issue #291's A icon is still present in the published 2.1.0 APK, including its
 adaptive foreground. Updating the website does not replace an installed native
-app's icon. From 2.1.1 the release is signed with the replacement signing key
-created in #355, so Android cannot install it over 2.1.0 as an upgrade:
-uninstall 2.1.0 first, then install the signed 2.1.1 APK. A debug build still
-cannot replace a release installation.
+app's icon. From 2.1.1 the release will be signed with the replacement
+signing key created in #355, so Android cannot install it over 2.1.0 as an
+upgrade. Once 2.1.1 is published, uninstall 2.1.0 first, then install the
+signed 2.1.1 APK; until it is published, keep 2.1.0 installed. A debug build
+still cannot replace a release installation.
 
 As of 2026-12-21, the new release keystore exists (#355). It lives outside
-this repository in the maintainer's `~/.keystores/keeplore/` directory as
-`keeplore-release.jks` (PKCS12, RSA 4096, alias `artifact-manager`,
-certificate `CN=Keeplore, O=Keeplore`, valid to 2056-12-13), with its
-passwords in the `keystore.properties` beside it (PKCS12 uses one password,
-so the store and key passwords are the same value). Its certificate SHA-256
-fingerprint is
-`AB:CA:C3:62:AF:47:5E:F2:05:33:A6:15:AF:61:56:48:C7:17:CC:19:56:3F:10:CE:2E:94:0B:69:8E:1E:B3:54`,
-published first for `app.keeplore` in `ui/.well-known/assetlinks.json`. The
-previous certificate stays listed second so an installed 2.1.0 keeps working
-App Links until the old material is retired (#358). The repository secrets
-still need the new values (#356) and a signed build still needs checking
-(#357), so the release is pending those steps. Back up
-`~/.keystores/keeplore/` somewhere safe and offline: it is the only copy of
-the new signing identity, and losing it means the app can never be updated
-under this certificate.
+this repository in the maintainer's `~/.keystores/keeplore/` directory (the
+signing directory, below) as `keeplore-release.jks` (PKCS12, RSA 4096,
+alias `artifact-manager`, certificate `CN=Keeplore, O=Keeplore`, valid to
+2056-12-13), with its passwords in the `keystore.properties` beside it
+(PKCS12 uses one password, so the store and key passwords are the same
+value). Its certificate SHA-256 fingerprint is published first for
+`app.keeplore` in `ui/.well-known/assetlinks.json`, which
+`tests/Unit/AndroidAssetLinksTest.php` pins. The previous certificate stays
+listed second so an installed 2.1.0 keeps working App Links until the old
+material is retired (#358). The repository secrets still need the new values
+(#356) and a signed build still needs checking (#357), so the release is
+pending those steps. Back up the signing directory somewhere safe and
+offline: it is the only copy of the new signing identity, and losing it
+means the app can never be updated under this certificate.
 
 ## Verify the packaged icon
 
@@ -71,11 +71,10 @@ publishes them with `SHA256SUMS` under a version tag at the selected commit.
 
 Before running it, configure these repository Actions secrets:
 
-- `KEEPLORE_ANDROID_KEYSTORE_B64`: base64 of the new
-  `~/.keystores/keeplore/keeplore-release.jks` (#355), with the
-  `artifact-manager` alias.
+- `KEEPLORE_ANDROID_KEYSTORE_B64`: base64 of the new `keeplore-release.jks`
+  in the signing directory (#355), with the `artifact-manager` alias.
 - `KEEPLORE_ANDROID_KEYSTORE_PASSWORD`: the new keystore password, from
-  `~/.keystores/keeplore/keystore.properties`. Keep this value only in
+  `keystore.properties` in the signing directory. Keep this value only in
   Actions secrets. Never write it in `capacitor/android/app/build.gradle`,
   docs or any other tracked file, and do not reuse a password that appeared in
   this repository before.
@@ -136,10 +135,9 @@ tags rather than replacing downloads.
 
 Install JDK 21, Node 24 and the Android SDK (platform 36 and build tools 36.0.0).
 Set `JAVA_HOME` and `ANDROID_HOME` for those installations. The release build
-accepts `KEEPLORE_ANDROID_KEYSTORE` as the path to the new keystore
-(`~/.keystores/keeplore/keeplore-release.jks`) and the same password
-environment variables listed above, read from
-`~/.keystores/keeplore/keystore.properties`. Without `KEEPLORE_ANDROID_KEYSTORE`,
+accepts `KEEPLORE_ANDROID_KEYSTORE` as the path to the new keystore in the
+signing directory and the same password environment variables listed above,
+read from that directory's `keystore.properties`. Without `KEEPLORE_ANDROID_KEYSTORE`,
 it looks for `capacitor/keystore.jks`. There is no default password: when the
 password variables are unset, the signing passwords stay unset, so configuration
 and debug builds still run but a release build cannot sign until they are set.

@@ -108,7 +108,7 @@ jobs:
 
           - Version: $VERSION, package: app.keeplore
           - Loads https://keeplore.app with native due-date notifications and App Links
-          - Signed with the replacement Keeplore certificate: uninstall 2.1.0 first, because the signing identity changed
+          - Signed with the replacement Keeplore certificate (the signing identity changed at 2.1.1): if you still have 2.1.0, uninstall it first
 
           Download the APK for direct installation. The AAB is included for store distribution.
           SHA256SUMS contains the checksums of both downloads.
