@@ -35,12 +35,12 @@ jobs:
           cache: npm
           cache-dependency-path: capacitor/package-lock.json
 
-      - name: Restore and check the existing release identity
+      - name: Restore and check the release identity
         env:
           KEYSTORE_B64: ${{ secrets.KEEPLORE_ANDROID_KEYSTORE_B64 }}
         run: |
           set -euo pipefail
-          : "${KEYSTORE_B64:?Configure KEEPLORE_ANDROID_KEYSTORE_B64 with the existing release keystore}"
+          : "${KEYSTORE_B64:?Configure KEEPLORE_ANDROID_KEYSTORE_B64 with the release keystore}"
           : "${KEEPLORE_ANDROID_KEYSTORE_PASSWORD:?Configure KEEPLORE_ANDROID_KEYSTORE_PASSWORD}"
           umask 077
           printf '%s' "$KEYSTORE_B64" | base64 --decode > "$KEEPLORE_ANDROID_KEYSTORE"
@@ -108,7 +108,7 @@ jobs:
 
           - Version: $VERSION, package: app.keeplore
           - Loads https://keeplore.app with native due-date notifications and App Links
-          - Signed with the existing Keeplore certificate so it upgrades the 2.1.0 app
+          - Signed with the replacement Keeplore certificate: uninstall 2.1.0 first, because the signing identity changed
 
           Download the APK for direct installation. The AAB is included for store distribution.
           SHA256SUMS contains the checksums of both downloads.

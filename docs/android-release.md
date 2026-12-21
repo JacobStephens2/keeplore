@@ -7,14 +7,27 @@ is 2.1.0 (`versionCode` 9).
 
 Issue #291's A icon is still present in the published 2.1.0 APK, including its
 adaptive foreground. Updating the website does not replace an installed native
-app's icon. Install the signed 2.1.1 APK over 2.1.0 once it is published; do not
-uninstall the app or use a debug build to replace a release installation.
+app's icon. From 2.1.1 the release is signed with the replacement signing key
+created in #355, so Android cannot install it over 2.1.0 as an upgrade:
+uninstall 2.1.0 first, then install the signed 2.1.1 APK. A debug build still
+cannot replace a release installation.
 
-As of 2026-11-08, the release workflow has no runs and the repository is missing
-`KEEPLORE_ANDROID_KEYSTORE_B64` and `KEEPLORE_ANDROID_KEYSTORE_PASSWORD`. The
-original keystore is required to publish an update; a newly generated key cannot
-upgrade the existing installation. The K artwork is ready, but the release is
-still pending the signing setup below.
+As of 2026-12-21, the new release keystore exists (#355). It lives outside
+this repository in the maintainer's `~/.keystores/keeplore/` directory as
+`keeplore-release.jks` (PKCS12, RSA 4096, alias `artifact-manager`,
+certificate `CN=Keeplore, O=Keeplore`, valid to 2056-12-13), with its
+passwords in the `keystore.properties` beside it (PKCS12 uses one password,
+so the store and key passwords are the same value). Its certificate SHA-256
+fingerprint is
+`AB:CA:C3:62:AF:47:5E:F2:05:33:A6:15:AF:61:56:48:C7:17:CC:19:56:3F:10:CE:2E:94:0B:69:8E:1E:B3:54`,
+published first for `app.keeplore` in `ui/.well-known/assetlinks.json`. The
+previous certificate stays listed second so an installed 2.1.0 keeps working
+App Links until the old material is retired (#358). The repository secrets
+still need the new values (#356) and a signed build still needs checking
+(#357), so the release is pending those steps. Back up
+`~/.keystores/keeplore/` somewhere safe and offline: it is the only copy of
+the new signing identity, and losing it means the app can never be updated
+under this certificate.
 
 ## Verify the packaged icon
 
@@ -58,18 +71,23 @@ publishes them with `SHA256SUMS` under a version tag at the selected commit.
 
 Before running it, configure these repository Actions secrets:
 
-- `KEEPLORE_ANDROID_KEYSTORE_B64`: base64 of the existing `keystore.jks`, originally
-  `twa/keystore.jks`, with the `artifact-manager` alias.
-- `KEEPLORE_ANDROID_KEYSTORE_PASSWORD`: the keystore password. Keep this value
-  only in Actions secrets. Never write it in `capacitor/android/app/build.gradle`,
+- `KEEPLORE_ANDROID_KEYSTORE_B64`: base64 of the new
+  `~/.keystores/keeplore/keeplore-release.jks` (#355), with the
+  `artifact-manager` alias.
+- `KEEPLORE_ANDROID_KEYSTORE_PASSWORD`: the new keystore password, from
+  `~/.keystores/keeplore/keystore.properties`. Keep this value only in
+  Actions secrets. Never write it in `capacitor/android/app/build.gradle`,
   docs or any other tracked file, and do not reuse a password that appeared in
   this repository before.
 - `KEEPLORE_ANDROID_KEY_PASSWORD`: only needed if the key password differs from
-  the keystore password. The same Actions-secrets-only rule applies.
+  the keystore password. The new PKCS12 keystore uses one password for both,
+  so this can stay unset and the build falls back to the keystore password.
+  The same Actions-secrets-only rule applies.
 
-Use the original signing key: Android can only upgrade an installed 2.1.0 app
-with the same release identity. The workflow checks the certificate against
-`ui/.well-known/assetlinks.json` before building.
+The workflow checks the certificate against the first `app.keeplore`
+fingerprint in `ui/.well-known/assetlinks.json` before building, which is the
+new certificate. Because the signing identity changed, an installed 2.1.0
+cannot upgrade to this release: users uninstall it first.
 
 Once this workflow is on `main`, publish the prepared version with:
 
@@ -105,9 +123,9 @@ Compare the printed APK signer certificate SHA-256 digest with the `app.keeplore
 fingerprint in `ui/.well-known/assetlinks.json` (ignoring colons and letter case).
 The commands reject the AAB unless its signer digest is that same fingerprint.
 `SHA256SUMS` is downloaded from the same release as the files, so a checksum
-match does not say which key signed the bundle. Finally, install that APK over
-an existing 2.1.0 installation and check that the app retains its data and shows
-the K launcher icon.
+match does not say which key signed the bundle. Finally, uninstall any 2.1.0
+installation (the signing identity changed, so an in-place upgrade is refused),
+install that APK, sign in again and check that the app shows the K launcher icon.
 
 For later releases, increase `versionCode` in `capacitor/android/app/build.gradle`
 and update `versionName`, `capacitor/package.json` and `capacitor/package-lock.json`
@@ -118,8 +136,10 @@ tags rather than replacing downloads.
 
 Install JDK 21, Node 24 and the Android SDK (platform 36 and build tools 36.0.0).
 Set `JAVA_HOME` and `ANDROID_HOME` for those installations. The release build
-accepts `KEEPLORE_ANDROID_KEYSTORE` as the path to the original keystore and the
-same password environment variables listed above. Without `KEEPLORE_ANDROID_KEYSTORE`,
+accepts `KEEPLORE_ANDROID_KEYSTORE` as the path to the new keystore
+(`~/.keystores/keeplore/keeplore-release.jks`) and the same password
+environment variables listed above, read from
+`~/.keystores/keeplore/keystore.properties`. Without `KEEPLORE_ANDROID_KEYSTORE`,
 it looks for `capacitor/keystore.jks`. There is no default password: when the
 password variables are unset, the signing passwords stay unset, so configuration
 and debug builds still run but a release build cannot sign until they are set.
