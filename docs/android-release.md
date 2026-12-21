@@ -1,17 +1,21 @@
 # Android releases
 
 The Android app's Keeplore K launcher icons and splash screens are already in
-`capacitor/assets/` and `capacitor/android/app/src/main/res/`. Version 2.1.1
-(`versionCode` 10) is prepared in `main`; GitHub's last published Android version
-is 2.1.0 (`versionCode` 9).
+`capacitor/assets/` and `capacitor/android/app/src/main/res/`. GitHub's last
+published Android version is 2.1.1 (`versionCode` 10, published 2026-11-09),
+and the version numbers in this repository still say 2.1.1. Choosing the next
+release version is #366; until it is decided and the versions are raised
+(see "For later releases", below), the release workflow stops at its version
+check because the 2.1.1 tag already exists.
 
 Issue #291's A icon is still present in the published 2.1.0 APK, including its
 adaptive foreground. Updating the website does not replace an installed native
-app's icon. From 2.1.1 the release will be signed with the replacement
-signing key created in #355, so Android cannot install it over 2.1.0 as an
-upgrade. Once 2.1.1 is published, uninstall 2.1.0 first, then install the
-signed 2.1.1 APK; until it is published, keep 2.1.0 installed. A debug build
-still cannot replace a release installation.
+app's icon. The next release will be signed with the replacement signing key
+created in #355, so Android cannot install it over 2.1.0 or 2.1.1 as an
+upgrade: both are signed with the previous certificate. Once that release is
+published, uninstall the old release first, then install the signed APK;
+until it is published, keep the installed release. A debug build still cannot
+replace a release installation.
 
 As of 2026-12-21, the new release keystore exists (#355). It lives outside
 this repository in the maintainer's `~/.keystores/keeplore/` directory (the
@@ -73,7 +77,12 @@ gh release download 2.1.0 --pattern keeplore-v2.1.0.apk --dir /tmp/keeplore-icon
 python3 capacitor/test-android-icons.py /tmp/keeplore-icon-test/keeplore-v2.1.0.apk
 ```
 
-## Publish 2.1.1
+## Publish the next release
+
+Do not run this recipe until #366 has chosen the next version and the version
+numbers have been raised together, as "For later releases" below describes.
+As written today the repository still says 2.1.1, whose tag and GitHub
+release already exist, so the workflow's version check refuses to run.
 
 The **Release Keeplore Android** workflow builds and checks the APK and AAB, then
 publishes them with `SHA256SUMS` under a version tag at the selected commit.
@@ -100,13 +109,14 @@ in `ui/.well-known/assetlinks.json` before building, which is the new
 certificate. Because the signing identity changed, an installed 2.1.0 or
 2.1.1 cannot upgrade to this release: users uninstall it first.
 
-Once this workflow is on `main`, publish the prepared version with:
+Once this workflow is on `main` and the next version is prepared, publish it
+with:
 
 ```bash
 gh workflow run android-release.yml --ref main
 gh run list --workflow android-release.yml --limit 1
 gh run watch <run-id> --exit-status
-gh release view 2.1.1
+gh release view "$(node -p 'require("./capacitor/package.json").version')"
 ```
 
 Then verify the files GitHub actually serves, using a fresh download directory
@@ -114,20 +124,21 @@ and the Android SDK and Pillow setup described below and above:
 
 ```bash
 set -euo pipefail
-release_dir=$(mktemp -d /tmp/keeplore-2.1.1.XXXXXX)
-gh release download 2.1.1 --repo JacobStephens2/keeplore \
-  --pattern keeplore-v2.1.1.apk --pattern keeplore-v2.1.1.aab \
+version=$(node -p 'require("./capacitor/package.json").version')
+release_dir=$(mktemp -d "/tmp/keeplore-$version.XXXXXX")
+gh release download "$version" --repo JacobStephens2/keeplore \
+  --pattern "keeplore-v$version.apk" --pattern "keeplore-v$version.aab" \
   --pattern SHA256SUMS --dir "$release_dir"
 (cd "$release_dir" && sha256sum --check --strict SHA256SUMS)
 "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs \
-  "$release_dir/keeplore-v2.1.1.apk"
-expected=$(python3 -c 'import json; print(next(link["target"]["sha256_cert_fingerprints"][0] for link in json.load(open("ui/.well-known/assetlinks.json")) if link["target"].get("package_name") == "app.keeplore").replace(":", "").lower(), end="")')
-aab_digest=$(keytool -printcert -jarfile "$release_dir/keeplore-v2.1.1.aab" | python3 -c 'import sys,re; text=sys.stdin.read(); match=re.search(r"SHA256:\s*([0-9A-Fa-f:]+)", text); print(match.group(1).replace(":", "").lower() if match else "", end="")')
+  "$release_dir/keeplore-v$version.apk"
+expected=$(python3 -c 'import json; fps=[fp for link in json.load(open("ui/.well-known/assetlinks.json")) if link["target"].get("package_name") == "app.keeplore" for fp in link["target"].get("sha256_cert_fingerprints", [])]; assert len(fps) == 1, fps; print(fps[0].replace(":", "").lower(), end="")')
+aab_digest=$(keytool -printcert -jarfile "$release_dir/keeplore-v$version.aab" | python3 -c 'import sys,re; text=sys.stdin.read(); match=re.search(r"SHA256:\s*([0-9A-Fa-f:]+)", text); print(match.group(1).replace(":", "").lower() if match else "", end="")')
 if [[ "$aab_digest" != "$expected" ]]; then
   echo "AAB signer ${aab_digest:-unsigned} does not match the app.keeplore certificate" >&2
   exit 1
 fi
-python3 capacitor/verify-android-icons.py "$release_dir/keeplore-v2.1.1.apk"
+python3 capacitor/verify-android-icons.py "$release_dir/keeplore-v$version.apk"
 ```
 
 Compare the printed APK signer certificate SHA-256 digest with the `app.keeplore`
@@ -135,8 +146,9 @@ fingerprint in `ui/.well-known/assetlinks.json` (ignoring colons and letter case
 The commands reject the AAB unless its signer digest is that same fingerprint.
 `SHA256SUMS` is downloaded from the same release as the files, so a checksum
 match does not say which key signed the bundle. Finally, uninstall any 2.1.0
-installation (the signing identity changed, so an in-place upgrade is refused),
-install that APK, sign in again and check that the app shows the K launcher icon.
+or 2.1.1 installation (the signing identity changed, so an in-place upgrade
+is refused), install that APK, sign in again and check that the app shows
+the K launcher icon.
 
 For later releases, increase `versionCode` in `capacitor/android/app/build.gradle`
 and update `versionName`, `capacitor/package.json` and `capacitor/package-lock.json`

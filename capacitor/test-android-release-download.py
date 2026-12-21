@@ -6,6 +6,7 @@ with the app.keeplore fingerprint in ui/.well-known/assetlinks.json and stop.
 """
 
 import argparse
+import json
 import os
 from pathlib import Path
 import re
@@ -29,11 +30,15 @@ def sdk_root():
     raise SystemExit("Android SDK build-tools 36.0.0 and platform 36 are required")
 
 
+def release_version(repo):
+    return json.loads((repo / "capacitor/package.json").read_text())["version"]
+
+
 def download_block(repo):
     text = (repo / "docs/android-release.md").read_text()
     blocks = re.findall(r"```bash\n(.*?)```", text, re.S)
     for block in blocks:
-        if "sha256sum --check" in block and "keeplore-v2.1.1.aab" in block:
+        if "sha256sum --check" in block and "keeplore-v$version.aab" in block:
             return block
     return None
 
@@ -43,7 +48,7 @@ def write_executable(path, text):
     path.chmod(path.stat().st_mode | stat.S_IEXEC)
 
 
-def signed_release(directory, sdk):
+def signed_release(directory, sdk, version):
     """Harmless APK and AAB, each signed by a throwaway key, plus matching sums."""
     keytool = ["keytool", "-genkeypair", "-keyalg", "RSA", "-keysize", "2048", "-validity", "1"]
     distinguished_name = "CN=Local Test, O=Keeplore Release Check, C=US"
@@ -106,7 +111,7 @@ def signed_release(directory, sdk):
         capture_output=True,
         text=True,
     )
-    apk = directory / "keeplore-v2.1.1.apk"
+    apk = directory / f"keeplore-v{version}.apk"
     subprocess.run(
         [
             str(sdk / "build-tools/36.0.0/apksigner"),
@@ -128,7 +133,7 @@ def signed_release(directory, sdk):
         text=True,
     )
     (directory / "payload.txt").write_text("harmless local payload\n")
-    aab = directory / "keeplore-v2.1.1.aab"
+    aab = directory / f"keeplore-v{version}.aab"
     subprocess.run(
         ["jar", "cf", str(aab), "-C", str(directory), "payload.txt"],
         check=True,
@@ -166,15 +171,16 @@ def main():
     repo = args.repo.resolve()
     block = download_block(repo)
     if block is None:
-        print("FAIL: docs/android-release.md is missing the 2.1.1 download check", file=sys.stderr)
+        print("FAIL: docs/android-release.md is missing the release download check", file=sys.stderr)
         return 1
+    version = release_version(repo)
 
     sdk = sdk_root()
     with tempfile.TemporaryDirectory(prefix="keeplore-release-check-") as temporary:
         root = Path(temporary)
         fixture = root / "fixture"
         fixture.mkdir()
-        signed_release(fixture, sdk)
+        signed_release(fixture, sdk, version)
         bin_dir = root / "bin"
         bin_dir.mkdir()
         marker = root / "gh-invoked"
@@ -193,7 +199,7 @@ while [ "$#" -gt 0 ]; do
 done
 test -n "$dest"
 mkdir -p "$dest"
-cp {fixture}/keeplore-v2.1.1.apk {fixture}/keeplore-v2.1.1.aab {fixture}/SHA256SUMS "$dest/"
+cp {fixture}/keeplore-v{version}.apk {fixture}/keeplore-v{version}.aab {fixture}/SHA256SUMS "$dest/"
 touch {marker}
 """,
         )
