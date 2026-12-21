@@ -19,11 +19,12 @@ signing directory, below) as `keeplore-release.jks` (PKCS12, RSA 4096,
 alias `artifact-manager`, certificate `CN=Keeplore, O=Keeplore`, valid to
 2056-12-13), with its passwords in the `keystore.properties` beside it
 (PKCS12 uses one password, so the store and key passwords are the same
-value). Its certificate SHA-256 fingerprint is published first for
-`app.keeplore` in `ui/.well-known/assetlinks.json`, which
-`tests/Unit/AndroidAssetLinksTest.php` pins. The previous certificate stays
-listed second so an installed 2.1.0 keeps working App Links until the old
-material is retired (#358). The repository Actions secrets now hold the new
+value). Its certificate SHA-256 fingerprint is the only fingerprint
+published for `app.keeplore` in `ui/.well-known/assetlinks.json`, which
+`tests/Unit/AndroidAssetLinksTest.php` pins. The previous certificate was
+retired on 2026-12-21 (#358): it is no longer listed there, so an installed
+2.1.0 no longer passes App Link verification once the updated file is
+served. The repository Actions secrets now hold the new
 keystore and passwords (#356, set 2026-12-21 from the signing directory).
 A signed build using the keystore in the signing directory succeeded on
 2026-12-21 (#357): `./gradlew --no-daemon test lint assembleRelease
@@ -90,9 +91,9 @@ the new signing values (#356, set 2026-12-21):
   update both secrets. The build also falls back to the keystore password
   when this secret is unset. The same Actions-secrets-only rule applies.
 
-The workflow checks the certificate against the first `app.keeplore`
-fingerprint in `ui/.well-known/assetlinks.json` before building, which is the
-new certificate. Because the signing identity changed, an installed 2.1.0
+The workflow checks the certificate against the `app.keeplore` fingerprint
+in `ui/.well-known/assetlinks.json` before building, which is the new
+certificate. Because the signing identity changed, an installed 2.1.0
 cannot upgrade to this release: users uninstall it first.
 
 Once this workflow is on `main`, publish the prepared version with:
