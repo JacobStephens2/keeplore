@@ -41,6 +41,7 @@ This states what Keeplore protects, who can reach it, and which risks are accept
 - **Guest mode shows the demo account.** Guests browse the read pages of the `DEMO_USER_ID` account by design. Its data is sample data.
 - **The master key acts for any user.** `ARTIFACTS_API_KEY` is a server-held secret only Jacob holds, and `ApiCaller` lets it act for the user a request names. A finding that needs the key's value is out of scope; a path that leaks it is not.
 - **Staging shares production data.** `staging.keeplore.app` runs unmerged branches against the production database. Only Jacob promotes to it, with `deploy/promote-keeplore-staging.sh`.
+- **Old-signed Android builds stay published.** The 2.1.0 and 2.1.1 GitHub releases are signed with the previous Android certificate, which `ui/.well-known/assetlinks.json` no longer trusts (#358), so they get no verified App Links once the updated file is served. An installed copy still accepts an upgrade signed with that old key until it is uninstalled, and a password for that key remains in git history from before #349, so anyone holding an old keystore copy could still sign upgrades for those installs.
 
 ## Out of scope
 

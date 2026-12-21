@@ -21,10 +21,14 @@ alias `artifact-manager`, certificate `CN=Keeplore, O=Keeplore`, valid to
 (PKCS12 uses one password, so the store and key passwords are the same
 value). Its certificate SHA-256 fingerprint is the only fingerprint
 published for `app.keeplore` in `ui/.well-known/assetlinks.json`, which
-`tests/Unit/AndroidAssetLinksTest.php` pins. The previous certificate was
-retired on 2026-12-21 (#358): it is no longer listed there, so an installed
-2.1.0 no longer passes App Link verification once the updated file is
-served. The repository Actions secrets now hold the new
+`tests/Unit/AndroidAssetLinksTest.php` pins. The previous certificate's
+fingerprint was removed from that file on 2026-12-21 to retire it (#358),
+so an installed 2.1.0 or 2.1.1 - both signed with that certificate - no
+longer passes App Link verification once the updated file is served. A
+signing password for the old key appeared in this repository before #349
+removed it and remains in git history; it is none of the new passwords,
+and the certificate it protected is no longer trusted. The repository
+Actions secrets now hold the new
 keystore and passwords (#356, set 2026-12-21 from the signing directory).
 A signed build using the keystore in the signing directory succeeded on
 2026-12-21 (#357): `./gradlew --no-daemon test lint assembleRelease
@@ -93,8 +97,8 @@ the new signing values (#356, set 2026-12-21):
 
 The workflow checks the certificate against the `app.keeplore` fingerprint
 in `ui/.well-known/assetlinks.json` before building, which is the new
-certificate. Because the signing identity changed, an installed 2.1.0
-cannot upgrade to this release: users uninstall it first.
+certificate. Because the signing identity changed, an installed 2.1.0 or
+2.1.1 cannot upgrade to this release: users uninstall it first.
 
 Once this workflow is on `main`, publish the prepared version with:
 
