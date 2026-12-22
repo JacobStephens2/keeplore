@@ -23,7 +23,7 @@ final class CrossSiteGuestLogoutTest extends TestCase
             session_start();
         }
         $_SESSION = $this->accountSession();
-        unset($_SERVER['HTTP_SEC_FETCH_SITE']);
+        unset($_SERVER['HTTP_SEC_FETCH_SITE'], $_COOKIE['access_token']);
     }
 
     protected function tearDown(): void
@@ -32,7 +32,7 @@ final class CrossSiteGuestLogoutTest extends TestCase
         if (session_status() === PHP_SESSION_ACTIVE) {
             session_write_close();
         }
-        unset($_SERVER['HTTP_SEC_FETCH_SITE']);
+        unset($_SERVER['HTTP_SEC_FETCH_SITE'], $_COOKIE['access_token']);
     }
 
     private function fetchSite(?string $fetchSite): void
@@ -158,6 +158,40 @@ final class CrossSiteGuestLogoutTest extends TestCase
 
         $this->assertNull($refusal);
         $this->assertSame($this->accountSession(), $_SESSION);
+    }
+
+    public function test_logging_out_drops_the_access_token_for_the_rest_of_the_request(): void
+    {
+        $_COOKIE['access_token'] = 'account-token';
+
+        $refusal = run_guest_or_logout('logout');
+
+        $this->assertNull($refusal);
+        $this->assertSame([], $_SESSION);
+        $this->assertArrayNotHasKey('access_token', $_COOKIE);
+    }
+
+    public function test_browsing_as_guest_drops_the_access_token_for_the_rest_of_the_request(): void
+    {
+        $_COOKIE['access_token'] = 'account-token';
+
+        $refusal = run_guest_or_logout('guest');
+
+        $this->assertNull($refusal);
+        $this->assertTrue(is_guest());
+        $this->assertArrayNotHasKey('access_token', $_COOKIE);
+    }
+
+    public function test_a_cross_site_refusal_keeps_the_access_token_and_session(): void
+    {
+        $_COOKIE['access_token'] = 'account-token';
+        $this->fetchSite('cross-site');
+
+        $refusal = run_guest_or_logout('logout');
+
+        $this->assertSame([403, ['message' => 'A cross-site request cannot log out.']], $refusal);
+        $this->assertSame($this->accountSession(), $_SESSION);
+        $this->assertSame('account-token', $_COOKIE['access_token']);
     }
 
     public function test_a_header_that_is_not_a_string_is_not_cross_site(): void
