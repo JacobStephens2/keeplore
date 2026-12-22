@@ -237,15 +237,16 @@ final class ApiRequestTest extends TestCase
         $this->assertSame(1, $runs);
     }
 
-    public function test_a_cookie_write_with_a_sec_fetch_site_that_is_not_a_string_still_runs(): void
+    public function test_a_cross_site_cookie_request_to_a_method_that_only_reads_still_runs(): void
     {
         $runs = 0;
-        $request = $this->request('POST');
-        $request['sec_fetch_site'] = ['cross-site'];
+        $handlers = $this->counted($runs, ['POST', 'PUT']);
 
-        [$status] = answer_api_request($this->db, 'test', $this->counted($runs, ['POST']), $request);
+        [$readStatus] = answer_api_request($this->db, 'test', $handlers, $this->request('POST', null, [], null, 'cross-site'), readMethods: ['POST']);
+        [$writeStatus] = answer_api_request($this->db, 'test', $handlers, $this->request('PUT', null, [], null, 'cross-site'), readMethods: ['POST']);
 
-        $this->assertSame(200, $status);
+        $this->assertSame(200, $readStatus);
+        $this->assertSame(403, $writeStatus);
         $this->assertSame(1, $runs);
     }
 

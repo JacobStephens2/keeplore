@@ -108,4 +108,29 @@ final class PersonSearchApiTest extends TestCase
 
         $this->assertSame(403, $status);
     }
+
+    public function test_cross_site_cookie_people_search_still_reads_as_before(): void
+    {
+        require_once PRIVATE_PATH . '/api_request.php';
+        $now = time();
+        $token = \Firebase\JWT\JWT::encode(
+            ['iat' => $now, 'nbf' => $now, 'exp' => $now + 3600, 'user_id' => 1],
+            JWT_SECRET,
+            'HS256'
+        );
+
+        [$status, $body] = answer_api_request($this->db, 'users', [
+            'POST' => fn (\ApiCaller $caller, array $request) => search_people_over_api($this->db, $caller, $request['body']),
+        ], [
+            'method' => 'POST',
+            'query' => [],
+            'body' => json_decode('{"query": "sam"}'),
+            'access_token' => $token,
+            'authorization' => null,
+            'sec_fetch_site' => 'cross-site',
+        ], metered: false, readMethods: ['POST']);
+
+        $this->assertSame(200, $status);
+        $this->assertSame([100], array_column($body->users, 'id'));
+    }
 }
