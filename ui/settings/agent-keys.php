@@ -45,6 +45,8 @@
       Keys let a remote agent read your collection, uses, and proposals, and
       flip kept status. A key can never change anything else. The secret is
       shown once &mdash; store it with the agent, then it cannot be displayed again.
+      Resetting your password revokes all your agent keys, so create new ones
+      here after a reset.
     </p>
 
     <?php echo display_errors($errors); ?>
