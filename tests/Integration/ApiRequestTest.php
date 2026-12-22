@@ -253,9 +253,10 @@ final class ApiRequestTest extends TestCase
     {
         $runs = 0;
         $handlers = $this->counted($runs, ['POST', 'PUT']);
+        $handlers['POST'] = new \ApiReadHandler($handlers['POST']);
 
-        [$readStatus] = answer_api_request($this->db, 'test', $handlers, $this->request('POST', null, [], null, 'cross-site'), readMethods: ['POST']);
-        [$writeStatus] = answer_api_request($this->db, 'test', $handlers, $this->request('PUT', null, [], null, 'cross-site'), readMethods: ['POST']);
+        [$readStatus] = answer_api_request($this->db, 'test', $handlers, $this->request('POST', null, [], null, 'cross-site'));
+        [$writeStatus] = answer_api_request($this->db, 'test', $handlers, $this->request('PUT', null, [], null, 'cross-site'));
 
         $this->assertSame(200, $readStatus);
         $this->assertSame(403, $writeStatus);

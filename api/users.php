@@ -8,7 +8,7 @@
   // spend the API rate limit and fill the request log. POST only reads
   // here: the body carries the search query.
   emit_api_response(answer_api_request($database, 'users', [
-    'POST' => fn (ApiCaller $caller, array $request) => search_people_over_api($database, $caller, $request['body']),
-  ], api_request_from_globals(), metered: false, readMethods: ['POST']));
+    'POST' => new ApiReadHandler(fn (ApiCaller $caller, array $request) => search_people_over_api($database, $caller, $request['body'])),
+  ], api_request_from_globals(), metered: false));
 
 ?>

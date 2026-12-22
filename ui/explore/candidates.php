@@ -102,11 +102,11 @@
           </td>
 
           <td class="users">
-            <?php echo h(substr((string) $row['Candidate'], 0, 3)); ?>
+            <?php echo h(mb_substr((string) $row['Candidate'], 0, 3, 'UTF-8')); ?>
           </td>
           
           <td class="group_and_setting">
-            <?php echo h(substr((string) $row['Candidate'], 3)); ?>
+            <?php echo h(mb_substr((string) $row['Candidate'], 3, null, 'UTF-8')); ?>
           </td>
           
           <td class="date group_date"<?php if (candidate_date_is_marked($row['CandidateGroupDate'] ?? null, $interval_cutoff)) { echo ' style="color: red;"'; } ?>>

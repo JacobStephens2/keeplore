@@ -39,6 +39,7 @@ final class AccountsTest extends TestCase
         $this->db->select_db($this->databaseName);
         $this->db->set_charset('utf8mb4');
         $this->runSql(file_get_contents(__DIR__ . '/fixtures/proposals.sql'));
+        $this->runSql(file_get_contents(PROJECT_PATH . '/database/migrations/add-agent-api-keys.sql'));
         $this->runSql('ALTER TABLE players ADD COLUMN represents_user_id INT DEFAULT NULL');
         require_once PRIVATE_PATH . '/classes/Accounts.php';
         require_once PRIVATE_PATH . '/classes/AgentKeys.php';

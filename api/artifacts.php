@@ -8,8 +8,8 @@
 
   // POST only reads here: the body carries the list request.
   emit_api_response(answer_api_request($database, 'artifacts', [
-    'POST' => $list_collection,
+    'POST' => new ApiReadHandler($list_collection),
     'GET' => $list_collection,
-  ], api_request_from_globals(), readMethods: ['POST']));
+  ], api_request_from_globals()));
 
 ?>

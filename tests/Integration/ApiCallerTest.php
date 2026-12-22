@@ -245,8 +245,6 @@ final class ApiCallerTest extends MySqlTestCase
             $this->assertNull(ApiCaller::masterKey($this->db)->crossSiteWriteRefusal($method, 'cross-site'), $method);
         }
         $this->assertNull($session->crossSiteWriteRefusal('GET', 'cross-site'));
-        $this->assertNull($session->crossSiteWriteRefusal('POST', 'cross-site', ['POST']));
-        $this->assertSame($refusal, $session->crossSiteWriteRefusal('PUT', 'cross-site', ['POST']));
         foreach (['same-origin', 'same-site', 'none', null] as $fetchSite) {
             $this->assertNull($session->crossSiteWriteRefusal('POST', $fetchSite), var_export($fetchSite, true));
         }

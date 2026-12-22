@@ -6,6 +6,7 @@ use DOMDocument;
 use DOMXPath;
 use Tests\Support\LocalPhpServer;
 use Tests\Support\LocalUiRoute;
+use Tests\Support\TestDatabase;
 
 require_once __DIR__ . '/MySqlTestCase.php';
 require_once __DIR__ . '/../Support/LocalUiRoute.php';
@@ -21,8 +22,8 @@ final class CandidatesPageTest extends MySqlTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->runSql(file_get_contents(PROJECT_PATH . '/database/local-schema.sql'));
-        $this->runSql("INSERT INTO users (id, first_name, last_name, email, username, hashed_password)
+        TestDatabase::runSql($this->db, file_get_contents(PROJECT_PATH . '/database/local-schema.sql'));
+        $this->db->query("INSERT INTO users (id, first_name, last_name, email, username, hashed_password)
             VALUES (1, 'Morgan', 'Vale', 'morgan@example.test', 'morganvale', '')");
         $stmt = $this->db->prepare('INSERT INTO types (id, objectType, user_id) VALUES (10, ?, 1)');
         $typeName = 'Table & <em> game';
@@ -34,13 +35,13 @@ final class CandidatesPageTest extends MySqlTestCase
              VALUES (10, 1, ?, 10, ?, ?, ?, 2, 4, 30, 60)'
         );
         $title = 'Tom & "Jerry" <Classic>';
-        $candidate = 'A&<B> "group"';
+        $candidate = 'A&é<B> "group"';
         $groupDate = '2026-01-02';
         $sweetSpot = '3 & <em>';
         $stmt->bind_param('ssss', $title, $candidate, $groupDate, $sweetSpot);
         $stmt->execute();
         $stmt->close();
-        $this->runSql("INSERT INTO uses (artifact_id, user_id, use_date) VALUES (10, 1, '2026-02-03')");
+        $this->db->query("INSERT INTO uses (artifact_id, user_id, use_date) VALUES (10, 1, '2026-02-03')");
     }
 
     public function test_stored_values_show_exactly_as_typed(): void
@@ -62,8 +63,8 @@ final class CandidatesPageTest extends MySqlTestCase
             $page = $this->xpath($response['body']);
             $row = '//table[@id="candidates"]/tbody/tr[1]';
             $this->assertSame('Table & <em> game', trim($page->evaluate("string($row/td[@class='type'])")));
-            $this->assertSame('A&<', trim($page->evaluate("string($row/td[@class='users'])")));
-            $this->assertSame('B> "group"', trim($page->evaluate("string($row/td[@class='group_and_setting'])")));
+            $this->assertSame('A&é', trim($page->evaluate("string($row/td[@class='users'])")));
+            $this->assertSame('<B> "group"', trim($page->evaluate("string($row/td[@class='group_and_setting'])")));
             $this->assertSame('2026-01-02', trim($page->evaluate("string($row/td[contains(@class,'group_date')])")));
             $this->assertSame('Tom & "Jerry" <Classic>', trim($page->evaluate("string($row/td[@class='artifact']/a)")));
             $this->assertSame('/artifacts/edit.php?id=10', $page->evaluate("string($row/td[@class='artifact']/a/@href)"));
@@ -82,15 +83,5 @@ final class CandidatesPageTest extends MySqlTestCase
         $document = new DOMDocument();
         $document->loadHTML($html, LIBXML_NOERROR | LIBXML_NOWARNING);
         return new DOMXPath($document);
-    }
-
-    private function runSql(string $sql): void
-    {
-        $this->db->multi_query($sql);
-        do {
-            if ($result = $this->db->store_result()) {
-                $result->free();
-            }
-        } while ($this->db->more_results() && $this->db->next_result());
     }
 }

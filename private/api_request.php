@@ -8,6 +8,11 @@ require_once __DIR__ . '/classes/ApiCaller.php';
 /** Maximum accepted HTTP API request body size in bytes (256 KiB). */
 const API_MAX_REQUEST_BODY_BYTES = 262144;
 
+/** A handler that only reads even when its HTTP method normally writes. */
+final class ApiReadHandler {
+  public function __construct(public readonly Closure $handle) {}
+}
+
 /**
  * Answers one HTTP API request for the endpoint named $endpoint. In order:
  * the API rate limit (429), the credential (401, with authenticated false),
@@ -22,19 +27,18 @@ const API_MAX_REQUEST_BODY_BYTES = 262144;
  * session cookie's, or null), authorization (the Authorization header, or
  * null) and sec_fetch_site (the Sec-Fetch-Site header, or null). The request
  * is logged under $endpoint. An endpoint that isn't $metered skips the rate
- * limit and the log. A write is POST, PUT, PATCH or DELETE, except a
- * method named in $readMethods, whose handler only reads even though its
- * method is a write method (a list or a search sent as POST).
+ * limit and the log. A write is POST, PUT, PATCH or DELETE, unless the
+ * handler is an ApiReadHandler (such as a list or search sent as POST).
  *
  * Returns [status, body], with the body always an object.
  */
-function answer_api_request(mysqli $db, string $endpoint, array $handlers, array $request, bool $metered = true, array $readMethods = []): array {
-  [$status, $fields] = api_request_status_and_fields($db, $endpoint, $handlers, $request, $metered, $readMethods);
+function answer_api_request(mysqli $db, string $endpoint, array $handlers, array $request, bool $metered = true): array {
+  [$status, $fields] = api_request_status_and_fields($db, $endpoint, $handlers, $request, $metered);
   return [$status, (object) $fields];
 }
 
 /** answer_api_request()'s [status, response fields], before the fields become the body. */
-function api_request_status_and_fields(mysqli $db, string $endpoint, array $handlers, array $request, bool $metered, array $readMethods = []): array {
+function api_request_status_and_fields(mysqli $db, string $endpoint, array $handlers, array $request, bool $metered): array {
   if ($metered) {
     (new AppLogger())->logApiRequest($endpoint, ['method' => $request['method']]);
     if (!(new RateLimiter($db))->checkAndRecord('api', 60, 60)) {
@@ -52,13 +56,16 @@ function api_request_status_and_fields(mysqli $db, string $endpoint, array $hand
     return [405, ['message' => 'Method not allowed. Supported methods: ' . implode(', ', array_keys($handlers))]];
   }
 
-  $refusal = $caller->crossSiteWriteRefusal(
-    (string) $request['method'],
-    sec_fetch_site_value($request['sec_fetch_site'] ?? null),
-    $readMethods
-  );
-  if ($refusal !== null) {
-    return $refusal;
+  if ($handler instanceof ApiReadHandler) {
+    $handler = $handler->handle;
+  } else {
+    $refusal = $caller->crossSiteWriteRefusal(
+      (string) $request['method'],
+      sec_fetch_site_value($request['sec_fetch_site'] ?? null)
+    );
+    if ($refusal !== null) {
+      return $refusal;
+    }
   }
 
   if (!array_key_exists('body', $request)) {

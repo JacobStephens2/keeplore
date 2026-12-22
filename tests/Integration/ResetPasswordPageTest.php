@@ -8,6 +8,7 @@ use DOMDocument;
 use DOMXPath;
 use Tests\Support\LocalPhpServer;
 use Tests\Support\LocalUiRoute;
+use Tests\Support\TestDatabase;
 
 require_once __DIR__ . '/MySqlTestCase.php';
 require_once __DIR__ . '/RecordingMailer.php';
@@ -30,8 +31,8 @@ final class ResetPasswordPageTest extends MySqlTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->runSql(file_get_contents(PROJECT_PATH . '/database/local-schema.sql'));
-        $this->runSql(<<<'SQL'
+        TestDatabase::runSql($this->db, file_get_contents(PROJECT_PATH . '/database/local-schema.sql'));
+        TestDatabase::runSql($this->db, <<<'SQL'
             INSERT INTO users (id, first_name, last_name, email, username, hashed_password) VALUES
                 (1, 'Faux', 'Owner', 'faux@example.test', 'fauxowner368', 'x'),
                 (2, 'Other', 'Owner', 'other@example.test', 'otherowner368', 'x');
@@ -135,15 +136,5 @@ final class ResetPasswordPageTest extends MySqlTestCase
         $document = new DOMDocument();
         $document->loadHTML('<?xml encoding="UTF-8">' . $html, LIBXML_NOERROR | LIBXML_NOWARNING);
         return new DOMXPath($document);
-    }
-
-    private function runSql(string $sql): void
-    {
-        $this->db->multi_query($sql);
-        do {
-            if ($result = $this->db->store_result()) {
-                $result->free();
-            }
-        } while ($this->db->more_results() && $this->db->next_result());
     }
 }

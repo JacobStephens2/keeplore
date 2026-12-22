@@ -29,17 +29,6 @@ CREATE TABLE password_reset_temp (
     expires BIGINT DEFAULT NULL,
     KEY idx_password_reset_temp_email (email)
 ) ENGINE=InnoDB;
-CREATE TABLE agent_api_keys (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    user_id INT NOT NULL,
-    agent_name VARCHAR(100) NOT NULL,
-    key_hash VARCHAR(255) NOT NULL,
-    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    last_used_at DATETIME NULL DEFAULT NULL,
-    revoked_at DATETIME NULL DEFAULT NULL,
-    UNIQUE KEY uq_agent_api_keys_hash (key_hash),
-    KEY idx_agent_api_keys_user (user_id)
-) ENGINE=InnoDB;
 CREATE TABLE types (id INT PRIMARY KEY, objectType VARCHAR(100)) ENGINE=InnoDB;
 CREATE TABLE games (
     id INT PRIMARY KEY,
