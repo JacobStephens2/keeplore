@@ -1,6 +1,7 @@
 <?php
   require_once('../../private/initialize.php');
   $page_title = 'Reset Password';
+  $page_no_analytics = true;
   include(SHARED_PATH . '/header.php');
 ?>
 
