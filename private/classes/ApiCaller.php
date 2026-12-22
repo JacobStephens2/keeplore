@@ -1,5 +1,6 @@
 <?php
 
+require_once __DIR__ . '/../functions.php';
 require_once __DIR__ . '/AgentKeys.php';
 require_once __DIR__ . '/AccountAccessTokens.php';
 
@@ -10,7 +11,10 @@ require_once __DIR__ . '/AccountAccessTokens.php';
  * acts for the existing user a request names, or for no one; naming no
  * user, a request about one Item acts for that Item's owner. An agent key
  * may only read and flip kept (ADR-0002); every other handler asks for its
- * refusal.
+ * refusal. The caller authenticated by the access-token cookie is
+ * refused a cross-site request that changes data; a caller
+ * authenticated by an Authorization header (an agent key or the master
+ * key) is not.
  */
 final class ApiCaller
 {
@@ -20,10 +24,15 @@ final class ApiCaller
         'message' => 'Agent keys permit reads plus the kept toggle only.',
     ];
 
+    /** The credential this caller was authenticated by, set only by the factories below. */
+    private const ACCESS_TOKEN = 'access_token';
+    private const AGENT_KEY = 'agent_key';
+    private const MASTER_KEY = 'master_key';
+
     private function __construct(
         private mysqli $db,
         private ?int $userId,
-        private bool $isAgentKey
+        private string $credential
     ) {
     }
 
@@ -56,19 +65,19 @@ final class ApiCaller
     /** A signed-in session, acting for $userId. */
     public static function session(mysqli $db, int $userId): self
     {
-        return new self($db, $userId, false);
+        return new self($db, $userId, self::ACCESS_TOKEN);
     }
 
     /** One of $userId's agent keys, acting for them. */
     public static function agentKey(mysqli $db, int $userId): self
     {
-        return new self($db, $userId, true);
+        return new self($db, $userId, self::AGENT_KEY);
     }
 
     /** The master key, acting for the existing user a request names. */
     public static function masterKey(mysqli $db): self
     {
-        return new self($db, null, false);
+        return new self($db, null, self::MASTER_KEY);
     }
 
     /**
@@ -119,10 +128,34 @@ final class ApiCaller
     /** [403, response fields] for an agent key, which may only read and flip kept; null otherwise. */
     public function agentKeyRefusal(): ?array
     {
-        if (!$this->isAgentKey) {
+        if ($this->credential !== self::AGENT_KEY) {
             return null;
         }
         return [403, self::AGENT_KEY_REFUSAL];
+    }
+
+    /**
+     * [403, response fields] for a cross-site write by the caller
+     * authenticated by the access-token cookie, as
+     * cross_site_request_refusal() refuses it; null otherwise. A write is
+     * POST, PUT, PATCH or DELETE, except a method named in $readMethods,
+     * whose handler only reads even though its method is a write method.
+     * Reads, and callers authenticated by an Authorization header, are
+     * never refused here. same-origin, same-site, none and a missing
+     * Sec-Fetch-Site are not cross-site, so Keeplore's own pages and its
+     * Android app still write.
+     */
+    public function crossSiteWriteRefusal(string $method, ?string $fetchSite, array $readMethods = []): ?array
+    {
+        if ($this->credential !== self::ACCESS_TOKEN) {
+            return null;
+        }
+        $method = strtoupper($method);
+        $reads = array_map(fn ($read) => strtoupper((string) $read), $readMethods);
+        if (!in_array($method, ['POST', 'PUT', 'PATCH', 'DELETE'], true) || in_array($method, $reads, true)) {
+            return null;
+        }
+        return cross_site_request_refusal($fetchSite, 'change data');
     }
 }
 
