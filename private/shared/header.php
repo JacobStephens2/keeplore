@@ -88,7 +88,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 
-    <?php if (empty($keeplore_is_staging)) { ?>
+    <?php if (empty($keeplore_is_staging) && empty($page_no_analytics)) { ?>
     <!-- Google tag (gtag.js) -->
     <script async src="https://www.googletagmanager.com/gtag/js?id=G-P3N6C9C37N"></script>
     <script>
