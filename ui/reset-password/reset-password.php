@@ -45,6 +45,7 @@ if ($reset) {
   ?>
   <div class="error update-message">
     <p>Your password has been updated successfully.</p>
+    <p>Your Agent keys have been revoked. After you log in, you can create new ones in Settings.</p>
     <p>
       <a href="https://<?php echo DOMAIN; ?>/login.php">Click here</a> to Login.
     </p>

@@ -5,7 +5,7 @@ description: Use Keeplore's Agent HTTP API to find collection items, check what 
 
 # Keeplore Agent API
 
-Use the owner's agent key from `KEEPLORE_API_KEY` as a Bearer token for `https://api.keeplore.app`. The owner issues keys in [Settings → Agent API keys](https://keeplore.app/settings/agent-keys.php). Keep the key in the environment. The [public API guide](https://keeplore.app/api-docs) and [JSON catalog](https://keeplore.app/api-docs?format=json) define live endpoints, filters, and payloads.
+Use the owner's agent key from `KEEPLORE_API_KEY` as a Bearer token for `https://api.keeplore.app`. The owner issues keys in [Settings → Agent API keys](https://keeplore.app/settings/agent-keys.php). Resetting the account password revokes all its agent keys, so the owner creates a new key after a reset. Keep the key in the environment. The [public API guide](https://keeplore.app/api-docs) and [JSON catalog](https://keeplore.app/api-docs?format=json) define live endpoints, filters, and payloads.
 
 ## Read the collection
 

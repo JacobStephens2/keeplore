@@ -132,6 +132,26 @@ final class AgentKeysTest extends TestCase
         $this->assertNull($this->row($theirs)['revoked_at']);
     }
 
+    public function test_revoke_all_revokes_only_the_owners_active_keys(): void
+    {
+        $first = $this->keys()->issue('first');
+        $alreadyRevoked = $this->keys()->issue('old');
+        $this->keys()->revoke($alreadyRevoked['id']);
+        $revokedAtBefore = $this->row($alreadyRevoked['id'])['revoked_at'];
+        $theirs = $this->keys(2)->issue('theirs');
+
+        $this->keys()->revokeAll();
+
+        $this->assertNotNull($this->row($first['id'])['revoked_at']);
+        $this->assertNull(AgentKeys::userForToken($this->db, $first['token']));
+        $this->assertSame($revokedAtBefore, $this->row($alreadyRevoked['id'])['revoked_at']);
+        $this->assertNull($this->row($theirs['id'])['revoked_at']);
+        $this->assertSame(2, AgentKeys::userForToken($this->db, $theirs['token']));
+
+        $fresh = $this->keys()->issue('fresh');
+        $this->assertSame(1, AgentKeys::userForToken($this->db, $fresh['token']));
+    }
+
     public function test_a_token_gives_its_keys_user_and_records_it_as_used(): void
     {
         $issued = $this->keys(2)->issue('reader');
