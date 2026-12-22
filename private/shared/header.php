@@ -6,6 +6,7 @@
   if ( ! isset($document_title) ) {
     $document_title = $page_title === 'Keeplore' ? 'Keeplore' : ($page_title . ' - Keeplore');
   }
+  if ( ! isset($page_no_analytics) ) { $page_no_analytics = false; }
   $keeplore_is_public = !is_logged_in() && !is_guest();
   $keeplore_body_class = $keeplore_is_public ? 'public-mode' : (is_guest() ? 'guest-mode' : 'signed-in-mode');
   $keeplore_is_staging = defined('KEEPLORE_ENV') && KEEPLORE_ENV === 'staging';

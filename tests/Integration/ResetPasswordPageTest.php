@@ -84,29 +84,31 @@ final class ResetPasswordPageTest extends MySqlTestCase
 
     public function test_the_password_reset_pages_load_no_analytics_and_an_ordinary_page_still_does(): void
     {
-        LocalUiRoute::run(self::ROUTE, $this->db, $this->bootstrap(), function (LocalPhpServer $server): void {
-            $link = self::ROUTE . '?' . http_build_query([
-                'key' => self::KEY, 'email' => self::EMAIL, 'action' => 'reset',
-            ]);
-            $page = $server->request($link);
-            $this->assertSame(200, $page['status'], $page['body']);
-            $this->assertStringNotContainsString('googletagmanager.com', $page['body']);
-            $this->assertStringNotContainsString('gtag', $page['body']);
-        });
+        $emailedLink = self::ROUTE . '?' . http_build_query([
+            'key' => self::KEY, 'email' => self::EMAIL, 'action' => 'reset',
+        ]);
+        $emailedPage = $this->renderedBody(self::ROUTE, $emailedLink);
+        $this->assertStringNotContainsString('googletagmanager.com', $emailedPage);
+        $this->assertStringNotContainsString('gtag', $emailedPage);
 
-        LocalUiRoute::run('/reset-password/index.php', $this->db, $this->bootstrap(), function (LocalPhpServer $server): void {
-            $page = $server->request('/reset-password/index.php');
-            $this->assertSame(200, $page['status'], $page['body']);
-            $this->assertStringNotContainsString('googletagmanager.com', $page['body']);
-            $this->assertStringNotContainsString('gtag', $page['body']);
-        });
+        $requestPage = $this->renderedBody('/reset-password/index.php', '/reset-password/index.php');
+        $this->assertStringNotContainsString('googletagmanager.com', $requestPage);
+        $this->assertStringNotContainsString('gtag', $requestPage);
 
-        LocalUiRoute::run('/api-docs.php', $this->db, $this->bootstrap(), function (LocalPhpServer $server): void {
-            $page = $server->request('/api-docs.php');
+        $ordinaryPage = $this->renderedBody('/api-docs.php', '/api-docs.php');
+        $this->assertStringContainsString('googletagmanager.com', $ordinaryPage);
+        $this->assertStringContainsString("gtag('config'", $ordinaryPage);
+    }
+
+    private function renderedBody(string $route, string $requestPath): string
+    {
+        $body = '';
+        LocalUiRoute::run($route, $this->db, $this->bootstrap(), function (LocalPhpServer $server) use ($requestPath, &$body): void {
+            $page = $server->request($requestPath);
             $this->assertSame(200, $page['status'], $page['body']);
-            $this->assertStringContainsString('googletagmanager.com', $page['body']);
-            $this->assertStringContainsString("gtag('config'", $page['body']);
+            $body = $page['body'];
         });
+        return $body;
     }
 
     private function bootstrap(): string

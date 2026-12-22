@@ -39,7 +39,6 @@ if(is_post_request()) {
 ?>
 
 <?php $page_title = 'Log in'; ?>
-<?php $page_no_analytics = true; ?>
 <?php include(SHARED_PATH . '/header.php'); ?>
   
     <main class="auth-main">
