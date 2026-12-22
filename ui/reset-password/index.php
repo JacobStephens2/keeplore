@@ -2,6 +2,7 @@
 require_once('../../private/initialize.php');
 
 $page_title = 'Reset';
+$page_no_analytics = true;
 include(SHARED_PATH . '/header.php');
 ?>
 

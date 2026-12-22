@@ -8,11 +8,17 @@ require_once __DIR__ . '/classes/ApiCaller.php';
 /** Maximum accepted HTTP API request body size in bytes (256 KiB). */
 const API_MAX_REQUEST_BODY_BYTES = 262144;
 
+/** A handler that only reads even when its HTTP method normally writes. */
+final class ApiReadHandler {
+  public function __construct(public readonly Closure $handle) {}
+}
+
 /**
  * Answers one HTTP API request for the endpoint named $endpoint. In order:
  * the API rate limit (429), the credential (401, with authenticated false),
- * the method (405, naming $handlers' methods), and the 256 KiB request body
- * limit (413, checked before decoding). Only then is a deferred body read
+ * the method (405, naming $handlers' methods), a cross-site
+ * cookie-authenticated write (403), and the 256 KiB request body limit
+ * (413, checked before decoding). Only then is a deferred body read
  * and JSON-decoded, and the handler for the request's method runs with the
  * ApiCaller and the request, returning [status, response fields].
  *
@@ -21,7 +27,8 @@ const API_MAX_REQUEST_BODY_BYTES = 262144;
  * session cookie's, or null), authorization (the Authorization header, or
  * null) and sec_fetch_site (the Sec-Fetch-Site header, or null). The request
  * is logged under $endpoint. An endpoint that isn't $metered skips the rate
- * limit and the log.
+ * limit and the log. A write is POST, PUT, PATCH or DELETE, unless the
+ * handler is an ApiReadHandler (such as a list or search sent as POST).
  *
  * Returns [status, body], with the body always an object.
  */
@@ -47,6 +54,18 @@ function api_request_status_and_fields(mysqli $db, string $endpoint, array $hand
   $handler = $handlers[$request['method']] ?? null;
   if ($handler === null) {
     return [405, ['message' => 'Method not allowed. Supported methods: ' . implode(', ', array_keys($handlers))]];
+  }
+
+  if ($handler instanceof ApiReadHandler) {
+    $handler = $handler->handle;
+  } else {
+    $refusal = $caller->crossSiteWriteRefusal(
+      (string) $request['method'],
+      sec_fetch_site_value($request['sec_fetch_site'] ?? null)
+    );
+    if ($refusal !== null) {
+      return $refusal;
+    }
   }
 
   if (!array_key_exists('body', $request)) {

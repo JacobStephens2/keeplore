@@ -40,8 +40,10 @@ function log_in_user($account, $remember = false) {
 
 // Logging out and browsing as guest both leave the Account, so both drop
 // its access token cookie. An empty value in the past is the cookie the
-// browser deletes.
+// browser deletes. The token this request arrived with is dropped too, so
+// code later in this request cannot restore the Account from it.
 function expire_access_token() {
+  unset($_COOKIE['access_token']);
   set_access_token_cookie('', time() - 3600);
 }
 

@@ -15,7 +15,9 @@ require_once __DIR__ . '/MySqlTestCase.php';
  * failed check. A session and an agent key act for their own user; the
  * master key acts for the existing user it names, or naming none, for the
  * owner of the Item the request names. Only an agent key is refused
- * outside reads and the kept toggle (ADR-0002).
+ * outside reads and the kept toggle (ADR-0002). Only the caller
+ * authenticated by the access-token cookie is refused a cross-site
+ * request that changes data.
  */
 final class ApiCallerTest extends MySqlTestCase
 {
@@ -230,5 +232,24 @@ final class ApiCallerTest extends MySqlTestCase
         );
         $this->assertNull(ApiCaller::session($this->db, 1)->agentKeyRefusal());
         $this->assertNull(ApiCaller::masterKey($this->db)->agentKeyRefusal());
+    }
+
+    public function test_only_the_access_token_caller_is_refused_a_cross_site_write(): void
+    {
+        $refusal = [403, ['message' => 'A cross-site request cannot change data.']];
+        $session = ApiCaller::session($this->db, 1);
+
+        foreach (['POST', 'PUT', 'PATCH', 'DELETE'] as $method) {
+            $this->assertSame($refusal, $session->crossSiteWriteRefusal($method, 'cross-site'), $method);
+            $this->assertNull(ApiCaller::agentKey($this->db, 1)->crossSiteWriteRefusal($method, 'cross-site'), $method);
+            $this->assertNull(ApiCaller::masterKey($this->db)->crossSiteWriteRefusal($method, 'cross-site'), $method);
+        }
+        $this->assertNull($session->crossSiteWriteRefusal('GET', 'cross-site'));
+        foreach (['same-origin', 'same-site', 'none', null] as $fetchSite) {
+            $this->assertNull($session->crossSiteWriteRefusal('POST', $fetchSite), var_export($fetchSite, true));
+        }
+        $this->assertSame($refusal, $this->fromCredentials($this->sessionToken(1), null)->crossSiteWriteRefusal('POST', 'cross-site'));
+        $this->assertNull($this->fromCredentials(null, $this->agentKeyHeader(1))->crossSiteWriteRefusal('POST', 'cross-site'));
+        $this->assertNull($this->fromCredentials(null, ARTIFACTS_API_KEY)->crossSiteWriteRefusal('POST', 'cross-site'));
     }
 }

@@ -102,11 +102,11 @@
           </td>
 
           <td class="users">
-            <?php echo substr(h($row['Candidate']),0,3); ?>
+            <?php echo h(mb_substr((string) $row['Candidate'], 0, 3, 'UTF-8')); ?>
           </td>
           
           <td class="group_and_setting">
-            <?php echo substr(h($row['Candidate']),3); ?>
+            <?php echo h(mb_substr((string) $row['Candidate'], 3, null, 'UTF-8')); ?>
           </td>
           
           <td class="date group_date"<?php if (candidate_date_is_marked($row['CandidateGroupDate'] ?? null, $interval_cutoff)) { echo ' style="color: red;"'; } ?>>
@@ -114,8 +114,8 @@
           </td>
           
           <td class="artifact">
-            <a href="/artifacts/edit.php?id=<?php echo $row['id']; ?>">
-              <?php echo $row['Title']; ?>
+            <a href="/artifacts/edit.php?id=<?php echo h(u($row['id'])); ?>">
+              <?php echo h($row['Title']); ?>
             </a>
           </td>
 

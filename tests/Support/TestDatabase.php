@@ -16,4 +16,14 @@ final class TestDatabase
             (int) (getenv('KEEPLORE_TEST_DB_PORT') ?: 3306)
         );
     }
+
+    public static function runSql(\mysqli $db, string $sql): void
+    {
+        $db->multi_query($sql);
+        do {
+            if ($result = $db->store_result()) {
+                $result->free();
+            }
+        } while ($db->more_results() && $db->next_result());
+    }
 }

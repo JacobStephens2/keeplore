@@ -6,6 +6,7 @@
   if ( ! isset($document_title) ) {
     $document_title = $page_title === 'Keeplore' ? 'Keeplore' : ($page_title . ' - Keeplore');
   }
+  if ( ! isset($page_no_analytics) ) { $page_no_analytics = false; }
   $keeplore_is_public = !is_logged_in() && !is_guest();
   $keeplore_body_class = $keeplore_is_public ? 'public-mode' : (is_guest() ? 'guest-mode' : 'signed-in-mode');
   $keeplore_is_staging = defined('KEEPLORE_ENV') && KEEPLORE_ENV === 'staging';
@@ -88,7 +89,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 
-    <?php if (empty($keeplore_is_staging)) { ?>
+    <?php if (empty($keeplore_is_staging) && empty($page_no_analytics)) { ?>
     <!-- Google tag (gtag.js) -->
     <script async src="https://www.googletagmanager.com/gtag/js?id=G-P3N6C9C37N"></script>
     <script>
