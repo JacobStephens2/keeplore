@@ -387,6 +387,58 @@ final class LoginSessionTest extends MySqlTestCase
         }
     }
 
+    public function test_signing_out_does_not_restore_the_account_later_in_the_same_request(): void
+    {
+        if (session_status() !== PHP_SESSION_ACTIVE) {
+            session_start();
+        }
+        $_SESSION = [
+            'user_id' => 1,
+            'player_id' => 5,
+            'last_login' => time() - 60,
+            'username' => 'ownerusername',
+            'user_group' => 1,
+            'logged_in' => true,
+        ];
+        $_COOKIE['access_token'] = $this->accessToken(time() - 60);
+
+        $this->assertNull(run_guest_or_logout('logout'));
+
+        // login.php then starts a fresh session for its form and the shared
+        // header asks is_logged_in(). That must not bring the Account back.
+        if (session_status() !== PHP_SESSION_ACTIVE) {
+            session_start();
+        }
+        $this->assertFalse(is_logged_in());
+        $this->assertArrayNotHasKey('user_id', $_SESSION);
+        $this->assertFalse(is_guest());
+    }
+
+    public function test_leaving_guest_mode_still_works(): void
+    {
+        if (session_status() !== PHP_SESSION_ACTIVE) {
+            session_start();
+        }
+        $_SESSION = [
+            'user_id' => 1,
+            'guest_mode' => true,
+            'FullName' => 'Guest',
+            'username' => 'Guest',
+            'logged_in' => false,
+            'user_group' => 0,
+        ];
+        unset($_COOKIE['access_token']);
+
+        $this->assertNull(run_guest_or_logout('logout'));
+
+        if (session_status() !== PHP_SESSION_ACTIVE) {
+            session_start();
+        }
+        $this->assertFalse(is_logged_in());
+        $this->assertFalse(is_guest());
+        $this->assertArrayNotHasKey('user_id', $_SESSION);
+    }
+
     /**
      * @return array{headers: string, body: string, body_json: array<string, mixed>}
      */
