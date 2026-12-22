@@ -30,7 +30,7 @@ function agent_api_docs($api_origin = null) {
       'issue_path' => '/settings/agent-keys.php',
       'token_prefix' => 'ak_',
       'scope' => 'reads plus the kept toggle',
-      'revoked_on_password_reset' => 'Resetting the account password revokes all of its agent keys. Create new keys after a reset.',
+      'password_reset_note' => 'Resetting the account password revokes all of its agent keys. Create new keys after a reset.',
     ],
     'rate_limit' => [
       'requests' => 60,

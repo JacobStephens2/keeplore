@@ -43,7 +43,7 @@ class AgentApiDocsTest extends TestCase
     {
         $this->assertSame(
             'Resetting the account password revokes all of its agent keys. Create new keys after a reset.',
-            $this->docs()['auth']['revoked_on_password_reset']
+            $this->docs()['auth']['password_reset_note']
         );
     }
 

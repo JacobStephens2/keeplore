@@ -137,15 +137,16 @@ final class AgentKeysTest extends TestCase
         $first = $this->keys()->issue('first');
         $alreadyRevoked = $this->keys()->issue('old');
         $this->keys()->revoke($alreadyRevoked['id']);
-        $revokedAtBefore = $this->row($alreadyRevoked['id'])['revoked_at'];
+        $revokedAtBefore = array_column($this->keys()->all(), 'revoked_at', 'id')[$alreadyRevoked['id']];
         $theirs = $this->keys(2)->issue('theirs');
 
         $this->keys()->revokeAll();
 
-        $this->assertNotNull($this->row($first['id'])['revoked_at']);
+        $mine = array_column($this->keys()->all(), 'revoked_at', 'id');
+        $this->assertNotNull($mine[$first['id']]);
         $this->assertNull(AgentKeys::userForToken($this->db, $first['token']));
-        $this->assertSame($revokedAtBefore, $this->row($alreadyRevoked['id'])['revoked_at']);
-        $this->assertNull($this->row($theirs['id'])['revoked_at']);
+        $this->assertSame($revokedAtBefore, $mine[$alreadyRevoked['id']]);
+        $this->assertNull(array_column($this->keys(2)->all(), 'revoked_at', 'id')[$theirs['id']]);
         $this->assertSame(2, AgentKeys::userForToken($this->db, $theirs['token']));
 
         $fresh = $this->keys()->issue('fresh');
