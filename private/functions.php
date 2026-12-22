@@ -29,8 +29,9 @@ function sec_fetch_site_header(): ?string {
 }
 
 // A cross-site navigation still carries a Lax session cookie. The Daily
-// email, Browse as guest, Logout, and Exit guest mode share this refusal.
-// same-site, same-origin, and a missing header are not cross-site.
+// email, Browse as guest, Logout, Exit guest mode, and a
+// cookie-authenticated API write share this refusal. same-site,
+// same-origin, and a missing header are not cross-site.
 function cross_site_request_refusal(?string $fetchSite, string $cannot): ?array {
   if ($fetchSite === 'cross-site') {
     return [403, ['message' => 'A cross-site request cannot ' . $cannot . '.']];

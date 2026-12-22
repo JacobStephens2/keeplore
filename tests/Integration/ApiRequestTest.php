@@ -13,9 +13,10 @@ require_once __DIR__ . '/../Support/LocalPhpServer.php';
 /**
  * Seam: answer_api_request(), which answers every HTTP API request. It
  * checks the API rate limit, then the credential, then the method, then
- * the 256 KiB request body limit (before decoding a deferred stream), and
- * only then runs the endpoint's handler with the API caller and the
- * request. The result is the status code and the response body.
+ * a cross-site cookie-authenticated write (403), then the 256 KiB
+ * request body limit (before decoding a deferred stream), and only then
+ * runs the endpoint's handler with the API caller and the request. The
+ * result is the status code and the response body.
  */
 final class ApiRequestTest extends TestCase
 {
@@ -82,7 +83,7 @@ final class ApiRequestTest extends TestCase
     }
 
     /** A request carrying $credentials ([access token, Authorization header]), a session of user 1's by default. */
-    private function request(string $method = 'GET', ?array $credentials = null, array $query = [], $body = null): array
+    private function request(string $method = 'GET', ?array $credentials = null, array $query = [], $body = null, ?string $secFetchSite = null): array
     {
         [$accessToken, $authorization] = $credentials ?? $this->session();
         return [
@@ -91,6 +92,7 @@ final class ApiRequestTest extends TestCase
             'body' => $body,
             'access_token' => $accessToken,
             'authorization' => $authorization,
+            'sec_fetch_site' => $secFetchSite,
         ];
     }
 
@@ -188,6 +190,113 @@ final class ApiRequestTest extends TestCase
         $this->assertSame(401, $status);
     }
 
+    public function test_a_cross_site_cookie_write_gets_403_and_the_handler_does_not_run_for_every_write_method(): void
+    {
+        $runs = 0;
+        $handlers = $this->counted($runs, ['POST', 'PUT', 'PATCH', 'DELETE']);
+
+        foreach (['POST', 'PUT', 'PATCH', 'DELETE'] as $method) {
+            [$status, $body] = answer_api_request($this->db, 'test', $handlers, $this->request($method, null, [], null, 'cross-site'));
+
+            $this->assertSame(403, $status, $method);
+            $this->assertEquals((object) ['message' => 'A cross-site request cannot change data.'], $body, $method);
+        }
+        $this->assertSame(0, $runs);
+    }
+
+    public static function fetchSitesThatStillWrite(): array
+    {
+        return [
+            'same-origin' => ['same-origin'],
+            'same-site' => ['same-site'],
+            'none' => ['none'],
+            'no header' => [null],
+        ];
+    }
+
+    /** @dataProvider fetchSitesThatStillWrite */
+    public function test_a_cookie_write_that_is_not_cross_site_still_runs(?string $secFetchSite): void
+    {
+        $runs = 0;
+
+        [$status] = answer_api_request($this->db, 'test', $this->counted($runs, ['POST']), $this->request('POST', null, [], null, $secFetchSite));
+
+        $this->assertSame(200, $status);
+        $this->assertSame(1, $runs);
+    }
+
+    public function test_a_cookie_write_with_no_sec_fetch_site_in_the_request_still_runs(): void
+    {
+        $runs = 0;
+        $request = $this->request('POST');
+        unset($request['sec_fetch_site']);
+
+        [$status] = answer_api_request($this->db, 'test', $this->counted($runs, ['POST']), $request);
+
+        $this->assertSame(200, $status);
+        $this->assertSame(1, $runs);
+    }
+
+    public function test_a_cookie_write_with_a_sec_fetch_site_that_is_not_a_string_still_runs(): void
+    {
+        $runs = 0;
+        $request = $this->request('POST');
+        $request['sec_fetch_site'] = ['cross-site'];
+
+        [$status] = answer_api_request($this->db, 'test', $this->counted($runs, ['POST']), $request);
+
+        $this->assertSame(200, $status);
+        $this->assertSame(1, $runs);
+    }
+
+    public function test_a_cross_site_cookie_read_still_runs(): void
+    {
+        $runs = 0;
+
+        [$status] = answer_api_request($this->db, 'test', $this->counted($runs), $this->request('GET', null, [], null, 'cross-site'));
+
+        $this->assertSame(200, $status);
+        $this->assertSame(1, $runs);
+    }
+
+    public function test_cross_site_authorization_header_writes_still_run(): void
+    {
+        $runs = 0;
+        $handlers = $this->counted($runs, ['POST', 'PUT', 'PATCH', 'DELETE']);
+
+        foreach ([$this->agentKey(1), [null, ARTIFACTS_API_KEY]] as $credentials) {
+            foreach (['POST', 'PUT', 'PATCH', 'DELETE'] as $method) {
+                [$status] = answer_api_request($this->db, 'test', $handlers, $this->request($method, $credentials, [], null, 'cross-site'));
+
+                $this->assertSame(200, $status, $method);
+            }
+        }
+        $this->assertSame(8, $runs);
+    }
+
+    public function test_a_cross_site_write_authenticated_by_the_cookie_is_refused_even_with_an_authorization_header(): void
+    {
+        $runs = 0;
+        $sessionToken = $this->session()[0];
+
+        foreach ([[$sessionToken, ARTIFACTS_API_KEY], [$sessionToken, $this->agentKey(2)[1]]] as $credentials) {
+            [$status] = answer_api_request($this->db, 'test', $this->counted($runs, ['POST']), $this->request('POST', $credentials, [], null, 'cross-site'));
+
+            $this->assertSame(403, $status);
+        }
+        $this->assertSame(0, $runs);
+    }
+
+    public function test_a_cross_site_write_with_a_bad_cookie_gets_401_not_403(): void
+    {
+        $runs = 0;
+
+        [$status] = answer_api_request($this->db, 'test', $this->counted($runs, ['POST']), $this->request('POST', ['not-a-token', null], [], null, 'cross-site'));
+
+        $this->assertSame(401, $status);
+        $this->assertSame(0, $runs);
+    }
+
     public function test_429_once_the_window_holds_the_limit_before_the_credential_is_checked(): void
     {
         $runs = 0;
@@ -265,7 +374,8 @@ final class ApiRequestTest extends TestCase
         $stream = null,
         ?string $contentLength = null,
         ?array $credentials = null,
-        array $query = []
+        array $query = [],
+        ?string $secFetchSite = null
     ): array {
         [$accessToken, $authorization] = $credentials ?? $this->session();
         return [
@@ -275,6 +385,7 @@ final class ApiRequestTest extends TestCase
             'body_stream' => $stream ?? $this->bodyStream(''),
             'access_token' => $accessToken,
             'authorization' => $authorization,
+            'sec_fetch_site' => $secFetchSite,
         ];
     }
 
@@ -308,6 +419,7 @@ final class ApiRequestTest extends TestCase
         $this->assertDeferredRejectionLeavesBodyUnreadAndUndecoded(401, $handlers, 'POST', [null, null], metered: false);
         $this->assertDeferredRejectionLeavesBodyUnreadAndUndecoded(405, $handlers, 'PUT');
         $this->assertDeferredRejectionLeavesBodyUnreadAndUndecoded(405, $handlers, 'PUT', [null, ARTIFACTS_API_KEY], metered: false);
+        $this->assertDeferredRejectionLeavesBodyUnreadAndUndecoded(403, $handlers, 'POST', null, secFetchSite: 'cross-site');
 
         $this->fillTheWindow();
         $this->assertDeferredRejectionLeavesBodyUnreadAndUndecoded(429, $handlers, 'POST');
@@ -318,7 +430,8 @@ final class ApiRequestTest extends TestCase
         array $handlers,
         string $method,
         ?array $credentials = null,
-        bool $metered = true
+        bool $metered = true,
+        ?string $secFetchSite = null
     ): void {
         $stream = $this->bodyStream('{invalid');
         if (!$metered) {
@@ -328,7 +441,7 @@ final class ApiRequestTest extends TestCase
             $this->db,
             'test',
             $handlers,
-            $this->streamRequest($method, $stream, null, $credentials),
+            $this->streamRequest($method, $stream, null, $credentials, [], $secFetchSite),
             metered: $metered
         );
 

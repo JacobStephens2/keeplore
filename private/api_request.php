@@ -11,8 +11,9 @@ const API_MAX_REQUEST_BODY_BYTES = 262144;
 /**
  * Answers one HTTP API request for the endpoint named $endpoint. In order:
  * the API rate limit (429), the credential (401, with authenticated false),
- * the method (405, naming $handlers' methods), and the 256 KiB request body
- * limit (413, checked before decoding). Only then is a deferred body read
+ * the method (405, naming $handlers' methods), a cross-site
+ * cookie-authenticated write (403), and the 256 KiB request body limit
+ * (413, checked before decoding). Only then is a deferred body read
  * and JSON-decoded, and the handler for the request's method runs with the
  * ApiCaller and the request, returning [status, response fields].
  *
@@ -47,6 +48,15 @@ function api_request_status_and_fields(mysqli $db, string $endpoint, array $hand
   $handler = $handlers[$request['method']] ?? null;
   if ($handler === null) {
     return [405, ['message' => 'Method not allowed. Supported methods: ' . implode(', ', array_keys($handlers))]];
+  }
+
+  $secFetchSite = $request['sec_fetch_site'] ?? null;
+  $refusal = $caller->crossSiteWriteRefusal(
+    (string) $request['method'],
+    is_string($secFetchSite) ? $secFetchSite : null
+  );
+  if ($refusal !== null) {
+    return $refusal;
   }
 
   if (!array_key_exists('body', $request)) {
