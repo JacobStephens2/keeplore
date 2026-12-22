@@ -52,10 +52,11 @@ function api_request_status_and_fields(mysqli $db, string $endpoint, array $hand
     return [405, ['message' => 'Method not allowed. Supported methods: ' . implode(', ', array_keys($handlers))]];
   }
 
-  $method = strtoupper((string) $request['method']);
-  $changesData = in_array($method, ['POST', 'PUT', 'PATCH', 'DELETE'], true)
-    && !in_array($method, array_map(fn ($read) => strtoupper((string) $read), $readMethods), true);
-  $refusal = $caller->crossSiteWriteRefusal($changesData, $request['sec_fetch_site'] ?? null);
+  $refusal = $caller->crossSiteWriteRefusal(
+    (string) $request['method'],
+    sec_fetch_site_value($request['sec_fetch_site'] ?? null),
+    $readMethods
+  );
   if ($refusal !== null) {
     return $refusal;
   }

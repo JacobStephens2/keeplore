@@ -135,17 +135,24 @@ final class ApiCaller
     }
 
     /**
-     * [403, response fields] for a cross-site request that changes data
-     * by the caller authenticated by the access-token cookie, as
-     * cross_site_request_refusal() refuses it; null otherwise. Reads
-     * ($changesData false), and callers authenticated by an Authorization
-     * header, are never refused here. same-origin, same-site, none and a
-     * missing Sec-Fetch-Site are not cross-site, so Keeplore's own pages
-     * and its Android app still write.
+     * [403, response fields] for a cross-site write by the caller
+     * authenticated by the access-token cookie, as
+     * cross_site_request_refusal() refuses it; null otherwise. A write is
+     * POST, PUT, PATCH or DELETE, except a method named in $readMethods,
+     * whose handler only reads even though its method is a write method.
+     * Reads, and callers authenticated by an Authorization header, are
+     * never refused here. same-origin, same-site, none and a missing
+     * Sec-Fetch-Site are not cross-site, so Keeplore's own pages and its
+     * Android app still write.
      */
-    public function crossSiteWriteRefusal(bool $changesData, ?string $fetchSite): ?array
+    public function crossSiteWriteRefusal(string $method, ?string $fetchSite, array $readMethods = []): ?array
     {
-        if ($this->credential !== self::ACCESS_TOKEN || !$changesData) {
+        if ($this->credential !== self::ACCESS_TOKEN) {
+            return null;
+        }
+        $method = strtoupper($method);
+        $reads = array_map(fn ($read) => strtoupper((string) $read), $readMethods);
+        if (!in_array($method, ['POST', 'PUT', 'PATCH', 'DELETE'], true) || in_array($method, $reads, true)) {
             return null;
         }
         return cross_site_request_refusal($fetchSite, 'change data');

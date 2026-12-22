@@ -20,12 +20,16 @@ function validate_csrf_token() {
   return hash_equals($_SESSION['csrf_token'], $_POST['csrf_token']);
 }
 
+// A Sec-Fetch-Site value as a string, or null when it is not a string.
+function sec_fetch_site_value($fetchSite): ?string {
+  return is_string($fetchSite) ? $fetchSite : null;
+}
+
 // Sec-Fetch-Site as the request sent it, or null when it sent none or
 // sent a value that is not a string. Browsers set this header; a page
 // cannot.
 function sec_fetch_site_header(): ?string {
-  $fetchSite = $_SERVER['HTTP_SEC_FETCH_SITE'] ?? null;
-  return is_string($fetchSite) ? $fetchSite : null;
+  return sec_fetch_site_value($_SERVER['HTTP_SEC_FETCH_SITE'] ?? null);
 }
 
 // A cross-site navigation still carries a Lax session cookie. The Daily

@@ -234,20 +234,24 @@ final class ApiCallerTest extends MySqlTestCase
         $this->assertNull(ApiCaller::masterKey($this->db)->agentKeyRefusal());
     }
 
-    public function test_only_the_access_token_caller_is_refused_a_cross_site_request_that_changes_data(): void
+    public function test_only_the_access_token_caller_is_refused_a_cross_site_write(): void
     {
         $refusal = [403, ['message' => 'A cross-site request cannot change data.']];
         $session = ApiCaller::session($this->db, 1);
 
-        $this->assertSame($refusal, $session->crossSiteWriteRefusal(true, 'cross-site'));
-        $this->assertNull($session->crossSiteWriteRefusal(false, 'cross-site'));
-        $this->assertNull(ApiCaller::agentKey($this->db, 1)->crossSiteWriteRefusal(true, 'cross-site'));
-        $this->assertNull(ApiCaller::masterKey($this->db)->crossSiteWriteRefusal(true, 'cross-site'));
-        foreach (['same-origin', 'same-site', 'none', null] as $fetchSite) {
-            $this->assertNull($session->crossSiteWriteRefusal(true, $fetchSite), var_export($fetchSite, true));
+        foreach (['POST', 'PUT', 'PATCH', 'DELETE'] as $method) {
+            $this->assertSame($refusal, $session->crossSiteWriteRefusal($method, 'cross-site'), $method);
+            $this->assertNull(ApiCaller::agentKey($this->db, 1)->crossSiteWriteRefusal($method, 'cross-site'), $method);
+            $this->assertNull(ApiCaller::masterKey($this->db)->crossSiteWriteRefusal($method, 'cross-site'), $method);
         }
-        $this->assertSame($refusal, $this->fromCredentials($this->sessionToken(1), null)->crossSiteWriteRefusal(true, 'cross-site'));
-        $this->assertNull($this->fromCredentials(null, $this->agentKeyHeader(1))->crossSiteWriteRefusal(true, 'cross-site'));
-        $this->assertNull($this->fromCredentials(null, ARTIFACTS_API_KEY)->crossSiteWriteRefusal(true, 'cross-site'));
+        $this->assertNull($session->crossSiteWriteRefusal('GET', 'cross-site'));
+        $this->assertNull($session->crossSiteWriteRefusal('POST', 'cross-site', ['POST']));
+        $this->assertSame($refusal, $session->crossSiteWriteRefusal('PUT', 'cross-site', ['POST']));
+        foreach (['same-origin', 'same-site', 'none', null] as $fetchSite) {
+            $this->assertNull($session->crossSiteWriteRefusal('POST', $fetchSite), var_export($fetchSite, true));
+        }
+        $this->assertSame($refusal, $this->fromCredentials($this->sessionToken(1), null)->crossSiteWriteRefusal('POST', 'cross-site'));
+        $this->assertNull($this->fromCredentials(null, $this->agentKeyHeader(1))->crossSiteWriteRefusal('POST', 'cross-site'));
+        $this->assertNull($this->fromCredentials(null, ARTIFACTS_API_KEY)->crossSiteWriteRefusal('POST', 'cross-site'));
     }
 }
