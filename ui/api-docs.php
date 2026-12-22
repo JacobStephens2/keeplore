@@ -42,6 +42,8 @@ include(SHARED_PATH . '/header.php');
       </dd>
       <dt>Scope</dt>
       <dd><?php echo h($docs['auth']['scope']); ?></dd>
+      <dt>Password reset</dt>
+      <dd><?php echo h($docs['auth']['password_reset_note']); ?></dd>
       <dt>Rate limit</dt>
       <dd><?php echo (int) $docs['rate_limit']['requests']; ?> requests per <?php echo (int) $docs['rate_limit']['window_seconds']; ?> seconds, per IP</dd>
     </dl>

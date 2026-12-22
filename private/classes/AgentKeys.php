@@ -4,7 +4,9 @@
  * The owner's agent keys (ADR-0002): each lets a remote agent read the
  * owner's items, uses and proposals and flip kept over HTTP. A key's token
  * exists in plain text only when it is issued; only its hash is stored.
- * Revoking a key stops its token working at once.
+ * Revoking a key stops its token working at once. A completed password
+ * reset revokes every active key of the account's; the owner then creates
+ * new keys.
  *
  * Bad input throws InvalidArgumentException; a key the owner doesn't have,
  * or has already revoked, throws OutOfBoundsException.
@@ -75,6 +77,15 @@ final class AgentKeys
         $keys = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
         $stmt->close();
         return $keys;
+    }
+
+    /** Revoke every active key of the owner's, as a password reset does. */
+    public function revokeAll(): void
+    {
+        $stmt = $this->db->prepare('UPDATE agent_api_keys SET revoked_at = NOW() WHERE user_id = ? AND revoked_at IS NULL');
+        $stmt->bind_param('i', $this->userId);
+        $stmt->execute();
+        $stmt->close();
     }
 
     /** Revoke one of the owner's active keys. */

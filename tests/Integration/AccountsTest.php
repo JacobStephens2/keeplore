@@ -4,6 +4,7 @@ namespace Tests\Integration;
 
 use AccountInvalid;
 use Accounts;
+use AgentKeys;
 use OutOfBoundsException;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -40,6 +41,7 @@ final class AccountsTest extends TestCase
         $this->runSql(file_get_contents(__DIR__ . '/fixtures/proposals.sql'));
         $this->runSql('ALTER TABLE players ADD COLUMN represents_user_id INT DEFAULT NULL');
         require_once PRIVATE_PATH . '/classes/Accounts.php';
+        require_once PRIVATE_PATH . '/classes/AgentKeys.php';
         defined('DOMAIN') || define('DOMAIN', 'keeplore.app');
         defined('APP_NAME') || define('APP_NAME', 'Keeplore');
         defined('DEV_EMAIL') || define('DEV_EMAIL', 'dev@keeplore.app');
@@ -149,6 +151,71 @@ final class AccountsTest extends TestCase
         $this->assertTrue(Accounts::issuedAtAuthenticates($this->db, 1, $changedAt + 1));
         $this->assertTrue(Accounts::issuedAtAuthenticates($this->db, 2, $issuedBefore));
         $this->assertTrue($this->passwordIs(1, self::NEW_PASSWORD));
+    }
+
+    public function test_a_successful_reset_revokes_the_accounts_agent_keys(): void
+    {
+        $mine = new AgentKeys($this->db, 1);
+        $first = $mine->issue('first agent');
+        $second = $mine->issue('second agent');
+        $alreadyRevoked = $mine->issue('old agent');
+        $mine->revoke($alreadyRevoked['id']);
+        $revokedAtBefore = array_column($mine->all(), 'revoked_at', 'id')[$alreadyRevoked['id']];
+        $theirs = (new AgentKeys($this->db, 2))->issue('other agent');
+        $this->assertSame(1, AgentKeys::userForToken($this->db, $first['token']));
+        $this->assertSame(1, AgentKeys::userForToken($this->db, $second['token']));
+        $this->assertSame(2, AgentKeys::userForToken($this->db, $theirs['token']));
+
+        [$email, $key] = $this->requestLink('owner@keeplore.app');
+        $this->accounts()->resetPassword($email, $key, self::NEW_PASSWORD, self::NEW_PASSWORD);
+
+        $this->assertNull(AgentKeys::userForToken($this->db, $first['token']));
+        $this->assertNull(AgentKeys::userForToken($this->db, $second['token']));
+        $this->assertSame(2, AgentKeys::userForToken($this->db, $theirs['token']));
+        $revokedAt = array_column($mine->all(), 'revoked_at', 'id');
+        $this->assertNotNull($revokedAt[$first['id']]);
+        $this->assertNotNull($revokedAt[$second['id']]);
+        $this->assertSame($revokedAtBefore, $revokedAt[$alreadyRevoked['id']]);
+
+        $fresh = $mine->issue('fresh agent');
+        $this->assertSame(1, AgentKeys::userForToken($this->db, $fresh['token']));
+        $this->assertTrue($this->passwordIs(1, self::NEW_PASSWORD));
+    }
+
+    public function test_a_refused_reset_revokes_no_agent_keys(): void
+    {
+        $mine = (new AgentKeys($this->db, 1))->issue('my agent');
+        $theirs = (new AgentKeys($this->db, 2))->issue('other agent');
+        [$email, $key] = $this->requestLink('owner@keeplore.app');
+
+        $this->invalid(fn () => $this->accounts()->resetPassword($email, $key, 'short', 'short'));
+        $this->invalid(fn () => $this->accounts()->resetPassword($email, 'made-up', self::NEW_PASSWORD, self::NEW_PASSWORD));
+
+        $this->assertSame(1, AgentKeys::userForToken($this->db, $mine['token']));
+        $this->assertSame(2, AgentKeys::userForToken($this->db, $theirs['token']));
+        $this->assertTrue($this->passwordIs(1, self::OLD_PASSWORD));
+        $this->assertTrue($this->accounts()->resetLinkIsValid($email, $key));
+    }
+
+    public function test_a_reset_that_fails_while_revoking_agent_keys_rolls_the_password_back(): void
+    {
+        $mine = (new AgentKeys($this->db, 1))->issue('my agent');
+        [$email, $key] = $this->requestLink('owner@keeplore.app');
+        $this->runSql('CREATE TRIGGER agent_keys_no_update BEFORE UPDATE ON agent_api_keys FOR EACH ROW
+            SIGNAL SQLSTATE \'45000\' SET MESSAGE_TEXT = \'no revoking\'');
+
+        try {
+            $this->accounts()->resetPassword($email, $key, self::NEW_PASSWORD, self::NEW_PASSWORD);
+            $this->fail('The failing revocation must fail the reset.');
+        } catch (\mysqli_sql_exception) {
+        } finally {
+            $this->runSql('DROP TRIGGER agent_keys_no_update');
+        }
+
+        $this->assertSame(1, AgentKeys::userForToken($this->db, $mine['token']));
+        $this->assertTrue($this->passwordIs(1, self::OLD_PASSWORD));
+        $this->assertTrue($this->accounts()->resetLinkIsValid($email, $key));
+        $this->assertTrue(Accounts::issuedAtAuthenticates($this->db, 1, strtotime(self::NOW) - 1));
     }
 
     public function test_a_refused_reset_does_not_reject_a_credential_issued_before_it(): void

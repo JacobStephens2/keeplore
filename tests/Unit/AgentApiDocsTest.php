@@ -39,6 +39,14 @@ class AgentApiDocsTest extends TestCase
         $this->assertSame('reads plus the kept toggle', $docs['auth']['scope']);
     }
 
+    public function test_catalog_says_a_password_reset_revokes_agent_keys(): void
+    {
+        $this->assertSame(
+            'Resetting the account password revokes all of its agent keys. Create new keys after a reset.',
+            $this->docs()['auth']['password_reset_note']
+        );
+    }
+
     public function test_catalog_documents_the_sixty_request_rate_limit(): void
     {
         $docs = $this->docs();

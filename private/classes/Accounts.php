@@ -3,6 +3,7 @@
 require_once dirname(__DIR__) . '/functions.php';
 require_once __DIR__ . '/Mailer.php';
 require_once __DIR__ . '/People.php';
+require_once __DIR__ . '/AgentKeys.php';
 
 /** Invalid account input: every problem found, in the order checked. */
 final class AccountInvalid extends InvalidArgumentException
@@ -36,7 +37,8 @@ final class AccountInvalid extends InvalidArgumentException
  * A password reset needs a key emailed to the account's address. A key lasts
  * one day, and a successful reset uses up every key for that address, as
  * does changing the account's email. A successful reset records when the
- * password changed, in the same update as the new password. A session or
+ * password changed, in the same update as the new password, and revokes
+ * the account's active Agent keys in the same transaction. A session or
  * access token authenticates only when it was issued after that time.
  */
 final class Accounts
@@ -177,7 +179,9 @@ final class Accounts
 
     /**
      * Set the password of the account with $email, proving the reset with
-     * $key, and use up every reset key for that email.
+     * $key, use up every reset key for that email and revoke the account's
+     * active Agent keys, all in one transaction: a failed reset revokes
+     * nothing.
      *
      * @throws AccountInvalid for a bad key or a password that breaks the rules.
      */
@@ -196,6 +200,9 @@ final class Accounts
                 'UPDATE users SET hashed_password = ?, password_changed_at = ? WHERE email = ?',
                 'sis', [password_hash($password, PASSWORD_BCRYPT), $changedAt, $email]
             )->close();
+            foreach ($this->rows('SELECT id FROM users WHERE email = ?', 's', [$email]) as $account) {
+                (new AgentKeys($this->db, (int) $account['id']))->revokeAll();
+            }
             $this->statement('DELETE FROM password_reset_temp WHERE email = ?', 's', [$email])->close();
             $this->db->commit();
         } catch (Throwable $failure) {
