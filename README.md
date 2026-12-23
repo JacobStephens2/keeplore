@@ -218,6 +218,9 @@ backfills; destructive and one-off `migrate-*.sql` scripts are never run by heal
 ./vendor/bin/phpunit
 ```
 
+The Android release workflow tests use Ruby with Psych and a JDK (17 or later).
+GitHub Actions provides both. Locally, tests that need a missing tool are skipped.
+
 Proposal integration tests use a disposable MySQL database per test. With a local MySQL
 server available, run:
 
