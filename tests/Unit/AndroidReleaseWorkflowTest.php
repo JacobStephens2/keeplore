@@ -7,6 +7,14 @@ use PHPUnit\Framework\TestCase;
 
 final class AndroidReleaseWorkflowTest extends TestCase
 {
+    private const WORKFLOWS = PROJECT_PATH . '/.github/workflows';
+    private const RELEASE_WORKFLOW = self::WORKFLOWS . '/android-release.yml';
+    private const ANDROID_SIGNING_SECRETS = [
+        'KEEPLORE_ANDROID_KEYSTORE_B64',
+        'KEEPLORE_ANDROID_KEYSTORE_PASSWORD',
+        'KEEPLORE_ANDROID_KEY_PASSWORD',
+    ];
+
     private string $fixture;
 
     protected function setUp(): void
@@ -88,32 +96,97 @@ final class AndroidReleaseWorkflowTest extends TestCase
 
     public function test_release_uses_the_protected_signing_environment(): void
     {
-        $release = $this->workflow('android-release.yml')['jobs']['release'];
+        $release = $this->workflow(self::RELEASE_WORKFLOW)['jobs']['release'];
         $this->assertSame('android-release', $release['environment'] ?? null);
     }
 
     public function test_only_the_release_job_reads_android_signing_secrets(): void
     {
-        $signingSecret = '~\bsecrets\s*(?:\.\s*|\[\s*[\'"])KEEPLORE_ANDROID_(?:KEYSTORE_B64|KEYSTORE_PASSWORD|KEY_PASSWORD)\b~i';
-        foreach (glob(PROJECT_PATH . '/.github/workflows/*.{yml,yaml}', GLOB_BRACE) as $path) {
-            $file = basename($path);
-            $workflow = $this->workflow($file);
-            if ($file === 'android-release.yml') {
-                unset($workflow['jobs']['release']);
-            }
-
-            $values = new \RecursiveIteratorIterator(new \RecursiveArrayIterator($workflow));
+        foreach (glob(self::WORKFLOWS . '/*.{yml,yaml}', GLOB_BRACE) as $path) {
             $this->assertSame(
                 [],
-                preg_grep($signingSecret, iterator_to_array($values, false)),
-                "$file: Android signing secrets can only be read by the Android release job."
+                $this->signingSecretReferencesOutsideRelease($path),
+                basename($path) . ': Android signing secrets can only be read by the Android release job.'
             );
         }
     }
 
+    #[DataProvider('signingSecretReferenceCases')]
+    public function test_signing_secret_check_handles_workflow_yaml(string $yaml, array $expected): void
+    {
+        $this->write('workflow.yml', $yaml);
+        $this->assertSame($expected, $this->signingSecretReferencesOutsideRelease($this->fixture . '/workflow.yml'));
+    }
+
+    public static function signingSecretReferenceCases(): array
+    {
+        return [
+            'YAML alias' => [
+                <<<'YAML'
+                name: Harmless alias
+                on: workflow_dispatch
+                jobs:
+                  first:
+                    runs-on: ubuntu-latest
+                    env: &settings
+                      SAMPLE: hello
+                    steps:
+                      - run: echo hello
+                  second:
+                    runs-on: ubuntu-latest
+                    env: *settings
+                    steps:
+                      - run: echo hello
+                YAML,
+                [],
+            ],
+            'ordinary text' => [
+                <<<'YAML'
+                name: Harmless literal
+                on: workflow_dispatch
+                jobs:
+                  example:
+                    runs-on: ubuntu-latest
+                    steps:
+                      - run: |
+                          # secrets.KEEPLORE_ANDROID_KEY_PASSWORD belongs to the release job.
+                          echo hello
+                YAML,
+                [],
+            ],
+            'computed secret' => [
+                <<<'YAML'
+                jobs:
+                  probe:
+                    strategy:
+                      matrix:
+                        selector: [KEEPLORE_ANDROID_KEY_PASSWORD]
+                    env:
+                      PROBE: ${{ secrets[matrix.selector] }}
+                YAML,
+                ['${{ secrets[matrix.selector] }}'],
+            ],
+            'literal secret names' => [
+                <<<'YAML'
+                env:
+                  KEYSTORE: ${{ secrets.KEEPLORE_ANDROID_KEYSTORE_B64 }}
+                  STORE_PASSWORD: ${{ secrets.KEEPLORE_ANDROID_KEYSTORE_PASSWORD }}
+                  KEY_PASSWORD: ${{ secrets['keeplore_android_key_password'] }}
+                  UNRELATED: ${{ secrets['SOME_OTHER_SECRET'] }}
+                  TEXT: ${{ 'secrets.KEEPLORE_ANDROID_KEY_PASSWORD' }}
+                YAML,
+                [
+                    '${{ secrets.KEEPLORE_ANDROID_KEYSTORE_B64 }}',
+                    '${{ secrets.KEEPLORE_ANDROID_KEYSTORE_PASSWORD }}',
+                    "\${{ secrets['keeplore_android_key_password'] }}",
+                ],
+            ],
+        ];
+    }
+
     public function test_publish_depends_on_a_secret_free_main_ancestry_check(): void
     {
-        $workflow = $this->workflow('android-release.yml');
+        $workflow = $this->workflow(self::RELEASE_WORKFLOW);
         $authorize = $workflow['jobs']['authorize'];
         $release = $workflow['jobs']['release'];
         $this->assertContains('authorize', (array) $release['needs']);
@@ -209,14 +282,14 @@ final class AndroidReleaseWorkflowTest extends TestCase
     {
         foreach (['android-icons.yml', 'android-release.yml', 'keeplore-verification.yml'] as $file) {
             $actions = [];
-            foreach ($this->workflow($file)['jobs'] as $job) {
+            foreach ($this->workflow(self::WORKFLOWS . '/' . $file)['jobs'] as $job) {
                 $actions = array_merge($actions, array_column($job['steps'] ?? [], 'uses'));
             }
             if ($file === 'keeplore-verification.yml') {
                 $actions = array_filter($actions, static fn (string $ref): bool => str_starts_with($ref, 'shivammathur/setup-php@'));
             }
             $this->assertNotEmpty($actions, $file);
-            $source = file_get_contents(PROJECT_PATH . '/.github/workflows/' . $file);
+            $source = file_get_contents(self::WORKFLOWS . '/' . $file);
             foreach (array_count_values($actions) as $action => $usesCount) {
                 $this->assertMatchesRegularExpression('/@[a-f0-9]{40}$/', $action, $file);
                 $uses = preg_quote($action, '~');
@@ -273,12 +346,59 @@ final class AndroidReleaseWorkflowTest extends TestCase
         ]);
     }
 
-    private function workflow(string $file): array
+    private function signingSecretReferencesOutsideRelease(string $path): array
+    {
+        $workflow = $this->workflow($path);
+        if ($path === self::RELEASE_WORKFLOW) {
+            unset($workflow['jobs']['release']);
+        }
+
+        $references = [];
+        $values = new \RecursiveIteratorIterator(new \RecursiveArrayIterator($workflow));
+        foreach ($values as $value) {
+            if (is_string($value) && self::canReadAndroidSigningSecrets($value)) {
+                $references[] = $value;
+            }
+        }
+
+        return $references;
+    }
+
+    private static function canReadAndroidSigningSecrets(string $value): bool
+    {
+        $expressionSyntax = <<<'REGEX'
+            ~\$\{\{((?:'(?:[^']|'')*'|[^'}]|\}(?!\}))*)\}\}~
+            REGEX;
+        // Skip quoted strings and properties of other contexts before matching the secrets context.
+        $secretAccess = <<<'REGEX'
+            ~
+                '(?:[^']|'')*' (*SKIP)(*F)
+              | \.\s*secrets\b (*SKIP)(*F)
+              | (?<![\w-])secrets\b
+                (?: \s*\.\s*(?<property>[\w-]+) | \s*\[\s*'(?<index>\w+)'\s*\] )?
+            ~ix
+            REGEX;
+        preg_match_all($expressionSyntax, $value, $expressions);
+        foreach ($expressions[1] as $expression) {
+            preg_match_all($secretAccess, $expression, $references, PREG_SET_ORDER | PREG_UNMATCHED_AS_NULL);
+            foreach ($references as $reference) {
+                $name = $reference['property'] ?? $reference['index'];
+                // A computed lookup or access to the whole context can include a signing secret.
+                if ($name === null || in_array(strtoupper($name), self::ANDROID_SIGNING_SECRETS, true)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private function workflow(string $path): array
     {
         $this->requireTools('ruby');
         [$status, $json] = $this->runCommand([
-            'ruby', '-rjson', '-ryaml', '-e', 'puts JSON.generate(YAML.safe_load(File.read(ARGV.fetch(0))))',
-            PROJECT_PATH . '/.github/workflows/' . $file,
+            'ruby', '-rjson', '-ryaml', '-e', 'puts JSON.generate(YAML.safe_load(File.read(ARGV.fetch(0)), aliases: true))',
+            $path,
         ], []);
         $this->assertSame(0, $status, $json);
 
@@ -298,7 +418,7 @@ final class AndroidReleaseWorkflowTest extends TestCase
 
     private function runStep(string $job, string $name, array $environment): array
     {
-        $workflow = $this->workflow('android-release.yml');
+        $workflow = $this->workflow(self::RELEASE_WORKFLOW);
         $steps = array_column($workflow['jobs'][$job]['steps'], 'run', 'name');
         $this->assertArrayHasKey($name, $steps);
 
