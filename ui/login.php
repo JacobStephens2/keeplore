@@ -1,51 +1,8 @@
 <?php
 require_once('../private/initialize.php');
-require_once(PRIVATE_PATH . '/rate_limiter.php');
+require_once PRIVATE_PATH . '/login_form.php';
 
-$errors = [];
-$username = '';
-$password = '';
-
-if(is_post_request()) {
-
-  $rate_limiter = new RateLimiter($db);
-
-  // 5 login attempts per 15 minutes per IP
-  if (!$rate_limiter->checkAndRecord('login', 5, 900)) {
-    $errors[] = "Too many login attempts. Please try again in 15 minutes.";
-  }
-
-  $username = $_POST['username'] ?? '';
-  $password = $_POST['password'] ?? '';
-
-  // Validations
-  if(is_blank($username)) {
-    $errors[] = "Username or email cannot be blank.";
-  }
-  if(is_blank($password)) {
-    $errors[] = "Password cannot be blank.";
-  }
-
-  // if there were no errors, try to login.
-  if(empty($errors)) {
-    // Using one variable ensures that msg is the same
-    $login_failure_msg = "Log in was unsuccessful.";
-
-    $account = accounts()->logIn($username, $password);
-    if($account) {
-      $logger->logAuth('login_success', ['username' => $username]);
-      $remember = isset($_POST['remember_me']);
-      log_in_user($account, $remember);
-      redirect_to(url_for(login_return_path($_POST['redirectURL'] ?? null)));
-    } else {
-      // An unknown name and a wrong password fail alike.
-      $logger->logAuth('login_failed', ['username' => $username]);
-      $errors[] = $login_failure_msg;
-    }
-
-  }
-  
-}
+$errors = is_post_request() ? submit_login_form($_POST, $db, $logger) : [];
 
 if (isset($_REQUEST['action'])) { 
   $action = $_REQUEST['action'];

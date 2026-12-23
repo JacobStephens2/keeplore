@@ -11,12 +11,14 @@
       </div>
     </footer>
 
-    <script>
-      if ('serviceWorker' in navigator) {
-        navigator.serviceWorker.register('/sw.js');
-      }
-    </script>
-    <script type="module" src="/native-notifications.js?v=4"></script>
+    <?php if (empty($page_self_contained)) { ?>
+      <script>
+        if ('serviceWorker' in navigator) {
+          navigator.serviceWorker.register('/sw.js');
+        }
+      </script>
+      <script type="module" src="/native-notifications.js?v=4"></script>
+    <?php } ?>
     <script src="/shared/js/theme.js?v=1" defer></script>
   </body>
 </html>

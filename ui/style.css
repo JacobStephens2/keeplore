@@ -16,6 +16,7 @@
   --panel-strong: rgba(247, 249, 251, 0.92);
   --text: #1b2230;
   --text-soft: #5f6777;
+  --font-family: "Inter", sans-serif;
   --on-primary: #f8fbff;
   --outline: rgba(100, 116, 139, 0.16);
   --outline-strong: rgba(100, 116, 139, 0.3);
@@ -30,8 +31,12 @@
   --field-width: 42rem;
 }
 
+html.system-font {
+  --font-family: system-ui, sans-serif;
+}
+
 html {
-  font-family: "Inter", sans-serif;
+  font-family: var(--font-family);
   color: var(--text);
   background:
     radial-gradient(circle at top left, rgba(51, 177, 228, 0.07), transparent 28rem),
@@ -82,7 +87,7 @@ input,
 select,
 textarea,
 button {
-  font-family: "Inter", sans-serif;
+  font-family: var(--font-family);
 }
 
 p {

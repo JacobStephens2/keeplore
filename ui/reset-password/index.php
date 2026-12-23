@@ -1,8 +1,7 @@
 <?php
-require_once('../../private/initialize.php');
+require_once __DIR__ . '/../../private/initialize_password_reset.php';
 
 $page_title = 'Reset';
-$page_no_analytics = true;
 include(SHARED_PATH . '/header.php');
 ?>
 
@@ -35,7 +34,7 @@ include(SHARED_PATH . '/header.php');
                   Invalid email address please type a valid email address!
                </p>
             </div>
-            <a href='javascript:history.go(-1)'>Go Back</a>";
+            <a href='" . h(url_for('/reset-password/index.php')) . "'>Go Back</a>";
 
       } else {
 

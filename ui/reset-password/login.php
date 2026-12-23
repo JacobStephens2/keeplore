@@ -1,40 +1,8 @@
 <?php
-require_once('../private/initialize.php');
+require_once __DIR__ . '/../../private/initialize_password_reset.php';
+require_once PRIVATE_PATH . '/login_form.php';
 
-$errors = [];
-$username = '';
-$password = '';
-
-if(is_post_request()) {
-
-  $username = $_POST['username'] ?? '';
-  $password = $_POST['password'] ?? '';
-
-  // Validations
-  if(is_blank($username)) {
-    $errors[] = "Username or email cannot be blank.";
-  }
-  if(is_blank($password)) {
-    $errors[] = "Password cannot be blank.";
-  }
-
-  // if there were no errors, try to login.
-  if(empty($errors)) {
-    // Using one variable ensures that msg is the same
-    $login_failure_msg = "Log in was unsuccessful.";
-
-    $account = accounts()->logIn($username, $password);
-    if($account) {
-      log_in_user($account);
-      redirect_to(url_for('/index.php'));      
-    } else {
-      // An unknown name and a wrong password fail alike.
-      $errors[] = $login_failure_msg;
-    }
-
-  }
-  
-}
+$errors = is_post_request() ? submit_login_form($_POST, $db, $logger) : [];
 
 ?>
 

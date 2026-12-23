@@ -1,7 +1,7 @@
 // Bump CACHE_NAME whenever shipping CSS/chrome so PWA clients drop stale assets.
 // Pages load style.css?v=N; the SW still pre-caches /style.css - both must stay in sync.
-// v29 drops responses stored from another origin.
-const CACHE_NAME = 'keeplore-v29';
+// v30 refreshes the stylesheet for the password-reset pages' system fonts.
+const CACHE_NAME = 'keeplore-v30';
 const STATIC_ASSETS = [
   '/style.css',
   '/manifest.json',
