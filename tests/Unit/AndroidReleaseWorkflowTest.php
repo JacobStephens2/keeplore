@@ -86,6 +86,31 @@ final class AndroidReleaseWorkflowTest extends TestCase
         return ['expected signer' => [true, true], 'different signer' => [true, false], 'unsigned' => [false, false]];
     }
 
+    public function test_release_uses_the_protected_signing_environment(): void
+    {
+        $release = $this->workflow('android-release.yml')['jobs']['release'];
+        $this->assertSame('android-release', $release['environment'] ?? null);
+    }
+
+    public function test_only_the_release_job_reads_android_signing_secrets(): void
+    {
+        $signingSecret = '~\bsecrets\s*(?:\.\s*|\[\s*[\'"])KEEPLORE_ANDROID_(?:KEYSTORE_B64|KEYSTORE_PASSWORD|KEY_PASSWORD)\b~i';
+        foreach (glob(PROJECT_PATH . '/.github/workflows/*.{yml,yaml}', GLOB_BRACE) as $path) {
+            $file = basename($path);
+            $workflow = $this->workflow($file);
+            if ($file === 'android-release.yml') {
+                unset($workflow['jobs']['release']);
+            }
+
+            $values = new \RecursiveIteratorIterator(new \RecursiveArrayIterator($workflow));
+            $this->assertSame(
+                [],
+                preg_grep($signingSecret, iterator_to_array($values, false)),
+                "$file: Android signing secrets can only be read by the Android release job."
+            );
+        }
+    }
+
     public function test_publish_depends_on_a_secret_free_main_ancestry_check(): void
     {
         $workflow = $this->workflow('android-release.yml');

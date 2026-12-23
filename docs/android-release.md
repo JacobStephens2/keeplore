@@ -87,14 +87,15 @@ release already exist, so the workflow's version check refuses to run.
 The **Release Keeplore Android** workflow builds and checks the APK and AAB, then
 publishes them with `SHA256SUMS` under a version tag at the selected commit.
 
-Before running it, configure these repository Actions secrets. They now hold
-the new signing values (#356, set 2026-12-21):
+Before running it, configure these signing values as secrets in the main-only
+`android-release` environment. The repository owner handles the migration from
+repository Actions secrets separately.
 
 - `KEEPLORE_ANDROID_KEYSTORE_B64`: base64 of the new `keeplore-release.jks`
   in the signing directory (#355), with the `artifact-manager` alias.
 - `KEEPLORE_ANDROID_KEYSTORE_PASSWORD`: the new keystore password, from
-  `keystore.properties` in the signing directory. Keep this value only in
-  Actions secrets. Never write it in `capacitor/android/app/build.gradle`,
+  `keystore.properties` in the signing directory. Keep this value in
+  `android-release`. Never write it in `capacitor/android/app/build.gradle`,
   docs or any other tracked file, and do not reuse a password that appeared in
   this repository before.
 - `KEEPLORE_ANDROID_KEY_PASSWORD`: the key password, from `keystore.properties`
@@ -102,12 +103,22 @@ the new signing values (#356, set 2026-12-21):
   both, so this secret holds the same value as
   `KEEPLORE_ANDROID_KEYSTORE_PASSWORD` (#356): when the password rotates,
   update both secrets. The build also falls back to the keystore password
-  when this secret is unset. The same Actions-secrets-only rule applies.
+  when this secret is unset.
+
+Use `--env android-release` for each value to keep signing credentials out of
+repository Actions secrets:
+
+```bash
+gh secret set KEEPLORE_ANDROID_KEYSTORE_B64 --env android-release
+gh secret set KEEPLORE_ANDROID_KEYSTORE_PASSWORD --env android-release
+gh secret set KEEPLORE_ANDROID_KEY_PASSWORD --env android-release
+```
 
 The workflow checks that the selected commit is on `main` before it starts
-the job that uses signing secrets. It checks the keystore before building
-and verifies the signatures on both the APK and AAB before publishing.
-All three checks use the `app.keeplore` release certificate fingerprint in
+the release job. GitHub also restricts the `android-release` environment to
+the `main` branch. The release job checks the keystore before building and
+verifies the signatures on both the APK and AAB before publishing. The keystore
+and signature checks use the `app.keeplore` release certificate fingerprint in
 `ui/.well-known/assetlinks.json`. Because the signing identity changed, an
 installed 2.1.0 or 2.1.1 cannot upgrade to this release: users uninstall it first.
 
