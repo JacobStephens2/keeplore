@@ -88,10 +88,14 @@ final class AndroidReleaseWorkflowTest extends TestCase
     public function test_publish_depends_on_a_secret_free_main_ancestry_check(): void
     {
         $workflow = $this->workflow('android-release.yml');
-        $this->assertMatchesRegularExpression('/^  release:\n    needs: authorize$/m', $workflow);
-        $beforeRelease = strstr($workflow, "\n  release:", true);
-        $this->assertStringNotContainsString('secrets.', $beforeRelease);
-        $this->assertStringContainsString('fetch-depth: 0', $beforeRelease);
+        $authorize = $workflow['jobs']['authorize'];
+        $release = $workflow['jobs']['release'];
+        $this->assertContains('authorize', (array) $release['needs']);
+        $this->assertArrayNotHasKey('if', $release);
+        $this->assertStringNotContainsString('secrets.', json_encode([$workflow['env'] ?? [], $authorize]));
+        $checkout = $authorize['steps'][0];
+        $this->assertStringStartsWith('actions/checkout@', $checkout['uses']);
+        $this->assertSame(0, $checkout['with']['fetch-depth']);
 
         $this->fixtureCommand(['git', 'init', '-q', '-b', 'main']);
         $this->commitFixture('first main commit');
@@ -104,25 +108,80 @@ final class AndroidReleaseWorkflowTest extends TestCase
         $offMainCommit = $this->fixtureCommand(['git', 'rev-parse', 'HEAD']);
 
         foreach ([$olderMainCommit, $mainTip] as $onMain) {
-            [$status, $output] = $this->runStep('Require a commit on main', ['GITHUB_SHA' => $onMain]);
+            [$status, $output] = $this->runStep('authorize', 'Require a commit on main', ['GITHUB_SHA' => $onMain]);
             $this->assertSame(0, $status, $output);
         }
-        [$status, $output] = $this->runStep('Require a commit on main', ['GITHUB_SHA' => $offMainCommit]);
+        [$status, $output] = $this->runStep('authorize', 'Require a commit on main', ['GITHUB_SHA' => $offMainCommit]);
         $this->assertNotSame(0, $status);
         $this->assertStringContainsString('Release commit must be on main', $output);
+    }
+
+    #[DataProvider('versionTagCases')]
+    public function test_publishing_requires_claiming_the_version_tag(bool $tagAlreadyExists): void
+    {
+        $this->fixtureCommand(['git', 'init', '-q', '-b', 'main']);
+        $this->commitFixture('planned release');
+        $releaseCommit = $this->fixtureCommand(['git', 'rev-parse', 'HEAD']);
+        if ($tagAlreadyExists) {
+            $this->fixtureCommand(['git', 'checkout', '-qb', 'other']);
+            $this->commitFixture('different commit');
+            $this->fixtureCommand(['git', 'tag', '0.0.1']);
+        }
+
+        $this->write('bin/gh', <<<'BASH'
+            #!/usr/bin/env bash
+            set -euo pipefail
+            if [[ "$1 $2" == "api repos/fixture/test/git/refs" ]]; then
+              [[ "$3" == -f && "$5" == -f && "$7" == --silent ]]
+              git update-ref "${4#ref=}" "${6#sha=}" 0000000000000000000000000000000000000000
+            elif [[ "$1 $2" == "release create" ]]; then
+              git rev-parse --verify "refs/tags/$3" > published-commit
+            else
+              exit 2
+            fi
+            BASH, true);
+
+        [$status, $output] = $this->runStep('release', 'Publish the GitHub release', [
+            'GH_REPO' => 'fixture/test',
+            'GITHUB_SHA' => $releaseCommit,
+            'PATH' => $this->fixture . '/bin:' . getenv('PATH'),
+            'VERSION' => '0.0.1',
+        ]);
+        $published = $this->fixture . '/published-commit';
+        if ($tagAlreadyExists) {
+            $this->assertNotSame(0, $status, 'Publishing accepted a version tag added by another process.');
+            $this->assertFileDoesNotExist($published);
+        } else {
+            $this->assertSame(0, $status, $output);
+            $this->assertSame($releaseCommit, trim(file_get_contents($published)));
+        }
+    }
+
+    public static function versionTagCases(): array
+    {
+        return ['available tag' => [false], 'conflicting tag' => [true]];
     }
 
     public function test_workflows_pin_actions_to_full_commits_with_version_comments(): void
     {
         foreach (['android-icons.yml', 'android-release.yml', 'keeplore-verification.yml'] as $file) {
-            preg_match_all('/^\h*(?:-\h*)?uses:\h*(.+)$/m', $this->workflow($file), $matches);
-            $actions = $matches[1];
+            $actions = [];
+            foreach ($this->workflow($file)['jobs'] as $job) {
+                $actions = array_merge($actions, array_column($job['steps'] ?? [], 'uses'));
+            }
             if ($file === 'keeplore-verification.yml') {
                 $actions = array_filter($actions, static fn (string $ref): bool => str_starts_with($ref, 'shivammathur/setup-php@'));
             }
             $this->assertNotEmpty($actions, $file);
+            $source = file_get_contents(PROJECT_PATH . '/.github/workflows/' . $file);
             foreach ($actions as $action) {
-                $this->assertMatchesRegularExpression('~^[\w.-]+/[\w.-]+(?:/[\w.-]+)*@[a-f0-9]{40}\h+#\h+v?\d+\.\d+\.\d+$~', $action, $file);
+                $this->assertMatchesRegularExpression('/@[a-f0-9]{40}$/', $action, $file);
+                $uses = preg_quote($action, '~');
+                $this->assertMatchesRegularExpression(
+                    "~^\\h*(?:-\\h*)?uses:\\h*(['\"]?){$uses}\\1\\h+#\\h+v?\\d+\\.\\d+\\.\\d+\\h*$~m",
+                    $source,
+                    "$file: missing version comment for $action"
+                );
             }
         }
     }
@@ -139,12 +198,14 @@ final class AndroidReleaseWorkflowTest extends TestCase
         $this->write('bin/sudo', "#!/bin/sh\nexit 0\n", true);
         $this->write('bin/python3', "#!/bin/sh\nexit 0\n", true);
         $this->write('capacitor/android/app/build/outputs/apk/release/app-release.apk', 'fake apk');
-        symlink(PROJECT_PATH . '/capacitor/VerifyBundleSigner.java', $this->fixture . '/capacitor/VerifyBundleSigner.java');
+        foreach (['verify-android-release.sh', 'VerifyBundleSigner.java'] as $tool) {
+            symlink(dirname(__DIR__, 2) . '/capacitor/' . $tool, $this->fixture . '/capacitor/' . $tool);
+        }
 
-        return $this->runStep('Verify and package the release', [
+        return $this->runStep('release', 'Verify and package the release', [
             'ANDROID_HOME' => $this->fixture . '/sdk',
             'EXPECTED_CERT_SHA256' => $expected,
-            'PATH' => $this->fixture . '/bin:/usr/bin:/bin',
+            'PATH' => $this->fixture . '/bin:' . getenv('PATH'),
             'VERSION' => '0.0.1',
         ]);
     }
@@ -165,20 +226,24 @@ final class AndroidReleaseWorkflowTest extends TestCase
         ]);
     }
 
-    private function workflow(string $file): string
+    private function workflow(string $file): array
     {
-        return file_get_contents(PROJECT_PATH . '/.github/workflows/' . $file);
+        [$status, $json] = $this->runCommand([
+            'ruby', '-rjson', '-ryaml', '-e', 'puts JSON.generate(YAML.safe_load(File.read(ARGV.fetch(0))))',
+            PROJECT_PATH . '/.github/workflows/' . $file,
+        ], []);
+        $this->assertSame(0, $status, $json);
+
+        return json_decode($json, true, 512, JSON_THROW_ON_ERROR);
     }
 
-    private function runStep(string $name, array $environment): array
+    private function runStep(string $job, string $name, array $environment): array
     {
         $workflow = $this->workflow('android-release.yml');
-        $pattern = '/^      - name: ' . preg_quote($name, '/') . '\n'
-            . '(?:^        [^\n]*\n)*?^        run: \|\n((?:^          [^\n]*\n|^\n)+)/m';
-        $this->assertSame(1, preg_match($pattern, $workflow, $matches), "Missing shell step $name");
-        $script = preg_replace('/^          /m', '', $matches[1]);
+        $steps = array_column($workflow['jobs'][$job]['steps'], 'run', 'name');
+        $this->assertArrayHasKey($name, $steps);
 
-        return $this->runCommand(['bash', '-c', $script], $environment);
+        return $this->runCommand(['bash', '-c', $steps[$name]], $environment);
     }
 
     private function runCommand(array $command, array $environment): array
@@ -188,7 +253,7 @@ final class AndroidReleaseWorkflowTest extends TestCase
             [1 => ['pipe', 'w'], 2 => ['redirect', 1]],
             $pipes,
             $this->fixture,
-            $environment + ['PATH' => '/usr/bin:/bin']
+            $environment + ['PATH' => getenv('PATH') ?: '/usr/bin:/bin']
         );
         $this->assertIsResource($process);
         $output = stream_get_contents($pipes[1]);

@@ -28,15 +28,14 @@ class VerifyBundleSigner {
                     contents.transferTo(OutputStream.nullOutputStream());
                 }
                 var signers = entry.getCodeSigners();
-                if (signers == null || signers.length != 1) {
-                    throw new SecurityException("AAB signer does not match the release certificate for " + entry.getName());
+                if (signers != null && signers.length == 1) {
+                    var certificate = signers[0].getSignerCertPath().getCertificates().get(0);
+                    if (hex.formatHex(sha256.digest(certificate.getEncoded())).equals(expected)) {
+                        verifiedPayload = true;
+                        continue;
+                    }
                 }
-                var certificate = signers[0].getSignerCertPath().getCertificates().get(0);
-                var digest = hex.formatHex(sha256.digest(certificate.getEncoded()));
-                if (!digest.equals(expected)) {
-                    throw new SecurityException("AAB signer does not match the release certificate for " + entry.getName());
-                }
-                verifiedPayload = true;
+                throw new SecurityException("AAB signer does not match the app.keeplore certificate for " + entry.getName());
             }
         }
 

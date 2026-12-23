@@ -6,6 +6,7 @@ with the app.keeplore fingerprint in ui/.well-known/assetlinks.json and stop.
 """
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -162,6 +163,31 @@ def signed_release(directory, sdk, version):
         text=True,
     )
     (directory / "SHA256SUMS").write_text(sums.stdout)
+    certificate = subprocess.run(
+        [
+            "keytool", "-exportcert", "-keystore", str(directory / "apk.jks"),
+            "-alias", "apk", "-storepass:env", "FIXTURE_PASSWORD",
+        ],
+        env=os.environ | {"FIXTURE_PASSWORD": "local-apk"},
+        check=True,
+        capture_output=True,
+    ).stdout
+    return hashlib.sha256(certificate).digest().hex(":").upper()
+
+
+def prepare_download_check(directory, repo, apk_fingerprint):
+    """Trust the fixture APK so the download check reaches the wrong AAB signer."""
+    capacitor = directory / "capacitor"
+    capacitor.mkdir(parents=True)
+    for name in ("package.json", "verify-android-release.sh", "VerifyBundleSigner.java"):
+        (capacitor / name).symlink_to(repo / "capacitor" / name)
+    assetlinks = directory / "ui/.well-known/assetlinks.json"
+    assetlinks.parent.mkdir(parents=True)
+    assetlinks.write_text(json.dumps([{"target": {
+        "namespace": "android_app",
+        "package_name": "app.keeplore",
+        "sha256_cert_fingerprints": [apk_fingerprint],
+    }}]))
 
 
 def main():
@@ -180,7 +206,9 @@ def main():
         root = Path(temporary)
         fixture = root / "fixture"
         fixture.mkdir()
-        signed_release(fixture, sdk, version)
+        apk_fingerprint = signed_release(fixture, sdk, version)
+        checkout = root / "checkout"
+        prepare_download_check(checkout, repo, apk_fingerprint)
         bin_dir = root / "bin"
         bin_dir.mkdir()
         marker = root / "gh-invoked"
@@ -215,11 +243,12 @@ exec /usr/bin/python3 "$@"
         env = os.environ.copy()
         env["PATH"] = str(bin_dir) + os.pathsep + env.get("PATH", "")
         env["ANDROID_HOME"] = str(sdk)
+        env["TMPDIR"] = str(root)
         env.pop("GH_TOKEN", None)
         env.pop("GITHUB_TOKEN", None)
         result = subprocess.run(
             ["bash", "-c", block],
-            cwd=repo,
+            cwd=checkout,
             env=env,
             text=True,
             capture_output=True,
@@ -230,7 +259,7 @@ exec /usr/bin/python3 "$@"
             print("FAIL: the download check never invoked gh", file=sys.stderr)
             return 1
         rejected = result.returncode != 0 and (
-            "does not match the app.keeplore certificate" in result.stderr
+            "AAB signer does not match the app.keeplore certificate" in result.stderr
         )
         if not rejected:
             print(result.stdout, end="")

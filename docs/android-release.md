@@ -127,27 +127,20 @@ and the Android SDK and Pillow setup described below and above:
 ```bash
 set -euo pipefail
 version=$(node -p 'require("./capacitor/package.json").version')
-release_dir=$(mktemp -d "/tmp/keeplore-$version.XXXXXX")
+release_dir=$(mktemp -d)
 gh release download "$version" --repo JacobStephens2/keeplore \
   --pattern "keeplore-v$version.apk" --pattern "keeplore-v$version.aab" \
   --pattern SHA256SUMS --dir "$release_dir"
 (cd "$release_dir" && sha256sum --check --strict SHA256SUMS)
-"$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs \
-  "$release_dir/keeplore-v$version.apk"
-expected=$(python3 -c 'import json; fps=[fp for link in json.load(open("ui/.well-known/assetlinks.json")) if link["target"].get("package_name") == "app.keeplore" for fp in link["target"].get("sha256_cert_fingerprints", [])]; assert len(fps) == 1, fps; print(fps[0].replace(":", "").lower(), end="")')
-aab_digest=$(keytool -printcert -jarfile "$release_dir/keeplore-v$version.aab" | python3 -c 'import sys,re; text=sys.stdin.read(); match=re.search(r"SHA256:\s*([0-9A-Fa-f:]+)", text); print(match.group(1).replace(":", "").lower() if match else "", end="")')
-if [[ "$aab_digest" != "$expected" ]]; then
-  echo "AAB signer ${aab_digest:-unsigned} does not match the app.keeplore certificate" >&2
-  exit 1
-fi
+expected=$(bash capacitor/verify-android-release.sh --fingerprint)
+bash capacitor/verify-android-release.sh \
+  "$release_dir/keeplore-v$version.apk" "$release_dir/keeplore-v$version.aab" "$expected"
 python3 capacitor/verify-android-icons.py "$release_dir/keeplore-v$version.apk"
 ```
 
-Compare the printed APK signer certificate SHA-256 digest with the `app.keeplore`
-fingerprint in `ui/.well-known/assetlinks.json` (ignoring colons and letter case).
-The commands reject the AAB unless its signer digest is that same fingerprint.
-`SHA256SUMS` is downloaded from the same release as the files, so a checksum
-match does not say which key signed the bundle. Finally, uninstall any 2.1.0
+The verifier checks both downloaded files against the same certificate used by
+the release workflow. `SHA256SUMS` checks the downloads for corruption.
+Finally, uninstall any 2.1.0
 or 2.1.1 installation (the signing identity changed, so an in-place upgrade
 is refused), install that APK, sign in again and check that the app shows
 the K launcher icon.
@@ -155,7 +148,8 @@ the K launcher icon.
 For later releases, increase `versionCode` in `capacitor/android/app/build.gradle`
 and update `versionName`, `capacitor/package.json` and `capacitor/package-lock.json`
 together. The workflow refuses mismatched version names and existing version
-tags rather than replacing downloads.
+tags rather than replacing downloads. It creates the tag before uploading the
+assets. If an upload fails, inspect the tag and any draft release before retrying.
 
 ## Build locally
 
