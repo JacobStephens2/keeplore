@@ -104,10 +104,12 @@ the new signing values (#356, set 2026-12-21):
   update both secrets. The build also falls back to the keystore password
   when this secret is unset. The same Actions-secrets-only rule applies.
 
-The workflow checks the certificate against the `app.keeplore` fingerprint
-in `ui/.well-known/assetlinks.json` before building, which is the new
-certificate. Because the signing identity changed, an installed 2.1.0 or
-2.1.1 cannot upgrade to this release: users uninstall it first.
+The workflow checks that the selected commit is on `main` before it starts
+the job that uses signing secrets. It checks the keystore before building
+and verifies the signatures on both the APK and AAB before publishing.
+All three checks use the `app.keeplore` release certificate fingerprint in
+`ui/.well-known/assetlinks.json`. Because the signing identity changed, an
+installed 2.1.0 or 2.1.1 cannot upgrade to this release: users uninstall it first.
 
 Once this workflow is on `main` and the next version is prepared, publish it
 with:
