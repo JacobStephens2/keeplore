@@ -6,7 +6,6 @@
   if ( ! isset($document_title) ) {
     $document_title = $page_title === 'Keeplore' ? 'Keeplore' : ($page_title . ' - Keeplore');
   }
-  if ( ! isset($page_no_analytics) ) { $page_no_analytics = false; }
   $keeplore_is_public = !is_logged_in() && !is_guest();
   $keeplore_body_class = $keeplore_is_public ? 'public-mode' : (is_guest() ? 'guest-mode' : 'signed-in-mode');
   $keeplore_is_staging = defined('KEEPLORE_ENV') && KEEPLORE_ENV === 'staging';
@@ -22,7 +21,7 @@
 
 <!DOCTYPE html>
 
-<html lang="en">
+<html lang="en"<?php if (!empty($page_self_contained)) { ?> class="system-font"<?php } ?>>
   <head>
     
     <title>
@@ -84,12 +83,14 @@
         if (meta) { meta.setAttribute('content', effective === 'dark' ? '#0c1222' : '#30395c'); }
       })();
     </script>
-    <link rel="stylesheet" media="all" href="../../style.css?v=68" />
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" media="all" href="../../style.css?v=69" />
+    <?php if (empty($page_self_contained)) { ?>
+      <link rel="preconnect" href="https://fonts.googleapis.com">
+      <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+      <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <?php } ?>
 
-    <?php if (empty($keeplore_is_staging) && empty($page_no_analytics)) { ?>
+    <?php if (empty($keeplore_is_staging) && empty($page_self_contained)) { ?>
     <!-- Google tag (gtag.js) -->
     <script async src="https://www.googletagmanager.com/gtag/js?id=G-P3N6C9C37N"></script>
     <script>

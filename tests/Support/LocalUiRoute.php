@@ -8,8 +8,13 @@ require_once __DIR__ . '/LocalPhpServer.php';
 final class LocalUiRoute
 {
     /** An open PHP block starting with <?php runs before the route on each request. */
-    public static function run(string $route, \mysqli $db, string $sessionBootstrapPhp, callable $exercise): void
-    {
+    public static function run(
+        string $route,
+        \mysqli $db,
+        string $sessionBootstrapPhp,
+        callable $exercise,
+        bool $fromDocumentRoot = false
+    ): void {
         $root = sys_get_temp_dir() . '/keeplore-ui-' . bin2hex(random_bytes(6));
         $routeDirectory = $root . '/ui' . dirname($route);
         mkdir($routeDirectory, 0777, true);
@@ -18,10 +23,13 @@ final class LocalUiRoute
         try {
             // Keep the actual bootstrap and dependencies, with configuration
             // isolated from the checkout.
-            copy(PRIVATE_PATH . '/initialize.php', $root . '/private/initialize.php');
+            $routeFile = $root . '/ui' . $route;
+            copy(PROJECT_PATH . '/ui' . $route, $routeFile);
             foreach (glob(PRIVATE_PATH . '/*.php') as $source) {
                 $file = basename($source);
-                if (!in_array($file, ['initialize.php', 'environment_variables.php'], true)) {
+                if (in_array($file, ['initialize.php', 'initialize_password_reset.php'], true)) {
+                    copy($source, $root . '/private/' . $file);
+                } elseif ($file !== 'environment_variables.php') {
                     symlink($source, $root . '/private/' . $file);
                 }
             }
@@ -41,8 +49,15 @@ final class LocalUiRoute
             ];
             $environment = '<?php foreach (' . var_export($config, true) . ' as $name => $value) define($name, $value);';
             file_put_contents($root . '/private/environment_variables.php', $environment);
-            $server = new LocalPhpServer($sessionBootstrapPhp . "\nchdir(" . var_export($routeDirectory, true) . ');'
-                . 'require ' . var_export(PROJECT_PATH . '/ui' . $route, true) . ';');
+            $workingDirectory = $routeDirectory;
+            $entryPoint = $routeFile;
+            if ($fromDocumentRoot) {
+                $workingDirectory = $root . '/ui';
+                $entryPoint = $workingDirectory . '/router.php';
+                copy(PROJECT_PATH . '/ui/router.php', $entryPoint);
+            }
+            $server = new LocalPhpServer($sessionBootstrapPhp . "\nchdir(" . var_export($workingDirectory, true) . ');'
+                . 'require ' . var_export($entryPoint, true) . ';');
             $exercise($server);
         } finally {
             $server?->stop();

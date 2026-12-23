@@ -1,7 +1,6 @@
 <?php
-  require_once('../../private/initialize.php');
+  require_once __DIR__ . '/../../private/initialize_password_reset.php';
   $page_title = 'Reset Password';
-  $page_no_analytics = true;
   include(SHARED_PATH . '/header.php');
 ?>
 
@@ -48,7 +47,7 @@ if ($reset) {
     <p>Your password has been updated successfully.</p>
     <p>Your Agent keys have been revoked. After you log in, you can create new ones in Settings.</p>
     <p>
-      <a href="https://<?php echo DOMAIN; ?>/login.php">Click here</a> to Login.
+      <a href="<?php echo url_for('/login.php'); ?>">Click here</a> to Login.
     </p>
   </div>
   <?php
@@ -81,7 +80,7 @@ if ($reset) {
       the link is more than a day old, or you have already used it.
     </p>
     <p>
-      <a href="https://<?php echo DOMAIN; ?>/reset-password/index.php">Click here</a> to reset password.
+      <a href="<?php echo url_for('/reset-password/index.php'); ?>">Click here</a> to reset password.
     </p>
   </div>
   <?php
