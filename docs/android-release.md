@@ -148,8 +148,11 @@ the K launcher icon.
 For later releases, increase `versionCode` in `capacitor/android/app/build.gradle`
 and update `versionName`, `capacitor/package.json` and `capacitor/package-lock.json`
 together. The workflow refuses mismatched version names and existing version
-tags rather than replacing downloads. It creates the tag before uploading the
-assets. If an upload fails, inspect the tag and any draft release before retrying.
+tags rather than replacing downloads. It uploads the assets to a draft, creates
+the tag at the checked commit, then publishes the draft. If the upload fails,
+inspect the incomplete draft before retrying. If publication fails after tag
+creation, verify that the existing draft has all three assets with matching
+checksums and that its tag points to the checked commit before publishing it.
 
 ## Build locally
 

@@ -148,11 +148,12 @@ jobs:
           VERSION: ${{ steps.version.outputs.name }}
         run: |
           set -euo pipefail
-          gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$VERSION" -f sha="$GITHUB_SHA" --silent
           gh release create "$VERSION" \
             "dist/keeplore-v$VERSION.apk" "dist/keeplore-v$VERSION.aab" dist/SHA256SUMS \
-            --verify-tag --title "Keeplore $VERSION — K app icon" \
+            --draft --target "$GITHUB_SHA" --title "Keeplore $VERSION — K app icon" \
             --notes-file dist/RELEASE_NOTES.md
+          gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$VERSION" -f sha="$GITHUB_SHA" --silent
+          gh release edit "$VERSION" --draft=false --verify-tag
 
       - name: Remove the signing keystore
         if: always()

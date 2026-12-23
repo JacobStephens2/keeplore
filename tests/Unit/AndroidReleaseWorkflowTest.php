@@ -45,6 +45,7 @@ final class AndroidReleaseWorkflowTest extends TestCase
     #[DataProvider('bundleSigners')]
     public function test_packaging_checks_the_bundle_signer(bool $signed, bool $expectedSigner): void
     {
+        $this->requireTools('java', 'jar', 'jarsigner', 'keytool');
         $this->write('payload.txt', 'harmless local payload');
         $this->write(self::BUNDLE, '');
         $this->fixtureCommand(['jar', 'cf', self::BUNDLE, 'payload.txt']);
@@ -93,9 +94,12 @@ final class AndroidReleaseWorkflowTest extends TestCase
         $this->assertContains('authorize', (array) $release['needs']);
         $this->assertArrayNotHasKey('if', $release);
         $this->assertStringNotContainsString('secrets.', json_encode([$workflow['env'] ?? [], $authorize]));
-        $checkout = $authorize['steps'][0];
-        $this->assertStringStartsWith('actions/checkout@', $checkout['uses']);
-        $this->assertSame(0, $checkout['with']['fetch-depth']);
+        $checkouts = array_filter(
+            $authorize['steps'],
+            static fn (array $step): bool => str_starts_with($step['uses'] ?? '', 'actions/checkout@')
+        );
+        $this->assertCount(1, $checkouts);
+        $this->assertSame(0, reset($checkouts)['with']['fetch-depth']);
 
         $this->fixtureCommand(['git', 'init', '-q', '-b', 'main']);
         $this->commitFixture('first main commit');
@@ -117,7 +121,7 @@ final class AndroidReleaseWorkflowTest extends TestCase
     }
 
     #[DataProvider('versionTagCases')]
-    public function test_publishing_requires_claiming_the_version_tag(bool $tagAlreadyExists): void
+    public function test_publishing_requires_claiming_the_version_tag(bool $tagAlreadyExists, bool $uploadFails): void
     {
         $this->fixtureCommand(['git', 'init', '-q', '-b', 'main']);
         $this->commitFixture('planned release');
@@ -131,10 +135,18 @@ final class AndroidReleaseWorkflowTest extends TestCase
         $this->write('bin/gh', <<<'BASH'
             #!/usr/bin/env bash
             set -euo pipefail
-            if [[ "$1 $2" == "api repos/fixture/test/git/refs" ]]; then
+            if [[ "$1 $2" == "release create" ]]; then
+              [[ " $* " == *" --draft "* ]]
+              if [[ "$UPLOAD_FAILS" == yes ]]; then
+                exit 69
+              fi
+              : > draft-ready
+            elif [[ "$1 $2" == "api repos/fixture/test/git/refs" ]]; then
+              [[ -f draft-ready ]]
               [[ "$3" == -f && "$5" == -f && "$7" == --silent ]]
               git update-ref "${4#ref=}" "${6#sha=}" 0000000000000000000000000000000000000000
-            elif [[ "$1 $2" == "release create" ]]; then
+            elif [[ "$1 $2" == "release edit" ]]; then
+              [[ -f draft-ready && "$4 $5" == "--draft=false --verify-tag" ]]
               git rev-parse --verify "refs/tags/$3" > published-commit
             else
               exit 2
@@ -145,10 +157,16 @@ final class AndroidReleaseWorkflowTest extends TestCase
             'GH_REPO' => 'fixture/test',
             'GITHUB_SHA' => $releaseCommit,
             'PATH' => $this->fixture . '/bin:' . getenv('PATH'),
+            'UPLOAD_FAILS' => $uploadFails ? 'yes' : 'no',
             'VERSION' => '0.0.1',
         ]);
         $published = $this->fixture . '/published-commit';
-        if ($tagAlreadyExists) {
+        if ($uploadFails) {
+            $this->assertSame(69, $status, $output);
+            $this->assertFileDoesNotExist($published);
+            [$tagStatus] = $this->runCommand(['git', 'show-ref', '--verify', '--quiet', 'refs/tags/0.0.1'], []);
+            $this->assertSame(1, $tagStatus, 'Failed upload reserved the version tag.');
+        } elseif ($tagAlreadyExists) {
             $this->assertNotSame(0, $status, 'Publishing accepted a version tag added by another process.');
             $this->assertFileDoesNotExist($published);
         } else {
@@ -159,7 +177,7 @@ final class AndroidReleaseWorkflowTest extends TestCase
 
     public static function versionTagCases(): array
     {
-        return ['available tag' => [false], 'conflicting tag' => [true]];
+        return ['available tag' => [false, false], 'conflicting tag' => [true, false], 'failed upload' => [false, true]];
     }
 
     public function test_workflows_pin_actions_to_full_commits_with_version_comments(): void
@@ -174,12 +192,16 @@ final class AndroidReleaseWorkflowTest extends TestCase
             }
             $this->assertNotEmpty($actions, $file);
             $source = file_get_contents(PROJECT_PATH . '/.github/workflows/' . $file);
-            foreach ($actions as $action) {
+            foreach (array_count_values($actions) as $action => $usesCount) {
                 $this->assertMatchesRegularExpression('/@[a-f0-9]{40}$/', $action, $file);
                 $uses = preg_quote($action, '~');
-                $this->assertMatchesRegularExpression(
+                $commentedUses = preg_match_all(
                     "~^\\h*(?:-\\h*)?uses:\\h*(['\"]?){$uses}\\1\\h+#\\h+v?\\d+\\.\\d+\\.\\d+\\h*$~m",
-                    $source,
+                    $source
+                );
+                $this->assertSame(
+                    $usesCount,
+                    $commentedUses,
                     "$file: missing version comment for $action"
                 );
             }
@@ -228,6 +250,7 @@ final class AndroidReleaseWorkflowTest extends TestCase
 
     private function workflow(string $file): array
     {
+        $this->requireTools('ruby');
         [$status, $json] = $this->runCommand([
             'ruby', '-rjson', '-ryaml', '-e', 'puts JSON.generate(YAML.safe_load(File.read(ARGV.fetch(0))))',
             PROJECT_PATH . '/.github/workflows/' . $file,
@@ -235,6 +258,17 @@ final class AndroidReleaseWorkflowTest extends TestCase
         $this->assertSame(0, $status, $json);
 
         return json_decode($json, true, 512, JSON_THROW_ON_ERROR);
+    }
+
+    private function requireTools(string ...$tools): void
+    {
+        foreach ($tools as $tool) {
+            exec('command -v ' . escapeshellarg($tool), $output, $status);
+            if ($status !== 0 && getenv('GITHUB_ACTIONS') !== 'true') {
+                $this->markTestSkipped("Install $tool to run this Android release test.");
+            }
+            $this->assertSame(0, $status, "$tool is required in CI.");
+        }
     }
 
     private function runStep(string $job, string $name, array $environment): array
