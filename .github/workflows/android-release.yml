@@ -30,6 +30,7 @@ jobs:
 
   release:
     needs: authorize
+    environment: android-release
     permissions:
       contents: write
     runs-on: ubuntu-latest
