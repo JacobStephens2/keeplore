@@ -35,9 +35,7 @@ final class TypeFilterTest extends TestCase
         $this->db->query('ALTER TABLE types MODIFY id INT AUTO_INCREMENT, ADD COLUMN user_id INT NULL');
         $this->db->query('UPDATE types SET user_id = 1');
         $this->db->query("INSERT INTO types (id, objectType, user_id) VALUES (3, 'table game', 2), (4, 'card game', 2)");
-        $this->runSql(file_get_contents(PROJECT_PATH . '/database/migrations/add-item-tags.sql'));
         require_once PRIVATE_PATH . '/type_filter.php';
-        require_once PRIVATE_PATH . '/explore.php';
     }
 
     protected function tearDown(): void
@@ -144,35 +142,6 @@ final class TypeFilterTest extends TestCase
         $filter = type_filter($this->db, 2, 'GET', [], $session);
 
         $this->assertSame(['4', '3'], $filter['selected']);
-    }
-
-    public function test_candidates_filtered_on_a_type_are_the_owners_items_of_that_type_id(): void
-    {
-        $this->db->query("UPDATE games SET Candidate = 'Sam', type = 'stale name' WHERE id IN (10, 12, 20)");
-
-        $titles = fn (array $typeIds) => array_column(
-            candidate_items($this->db, 1, $typeIds), 'Title'
-        );
-
-        $this->assertSame(['Catan'], $titles(['1']));
-        // Ordered by the Type's name, not the stale cached one.
-        $this->assertSame(['Catan', 'Arrival'], $titles(['1', '2']));
-        $this->assertSame([], $titles([]));
-    }
-
-    public function test_candidates_leave_out_online_and_excluded_names(): void
-    {
-        $this->db->query("UPDATE games SET Candidate = 'Sam' WHERE id = 10");
-        $this->db->query("UPDATE games SET Candidate = 'Jo online' WHERE id = 11");
-        $this->db->query("UPDATE games SET Candidate = 'Lee' WHERE id = 13");
-
-        $titles = fn (array $options) => array_column(
-            candidate_items($this->db, 1, ['1'], $options), 'Title'
-        );
-
-        $this->assertSame(['Azul'], $titles(['online' => 'only']));
-        $this->assertEqualsCanonicalizing(['Catan', 'Former possession'], $titles(['online' => 'hide']));
-        $this->assertSame(['Former possession'], $titles(['online' => 'hide', 'exclude_names' => ['sam', '']]));
     }
 
     private function runSql(string $sql): void

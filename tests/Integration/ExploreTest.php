@@ -5,8 +5,7 @@ namespace Tests\Integration;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Seam: the Explore module, candidate_items() and characteristic_items(),
- * each the owner's Items::list rows filtered and ordered for its page.
+ * Items by characteristic filters and orders the owner's Items.
  * Owner 1 has board-game (1) and film (2); owner 2 has card game (3);
  * owner 8 has board-game (8).
  */
@@ -85,66 +84,6 @@ final class ExploreTest extends TestCase
     private function titles(array $rows): array
     {
         return array_column($rows, 'Title');
-    }
-
-    public function test_candidates_are_items_rows_with_last_use_and_type_name(): void
-    {
-        $this->items([[10, 1, 'Catan', 1, ['Candidate' => 'Sam', 'type' => 'stale name']]]);
-
-        $row = candidate_items($this->db, 1, ['1'])[0];
-
-        $this->assertSame('board-game', $row['type_name']);
-        $this->assertArrayHasKey('last_use', $row);
-        $this->assertSame([], $row['tags']);
-    }
-
-    public function test_candidates_leave_out_a_blank_or_0_candidate(): void
-    {
-        $this->items([
-            [10, 1, 'Catan', 1, ['Candidate' => 'Sam']],
-            [11, 1, 'Azul', 1, ['Candidate' => '0']],
-            [12, 1, 'Brass', 1, ['Candidate' => '  ']],
-            [13, 1, 'Carcassonne', 1, []],
-            [20, 2, 'Bohnanza', 3, ['Candidate' => 'Sam']],
-        ]);
-
-        $this->assertSame(['Catan'], $this->titles(candidate_items($this->db, 1, ['1', '3'])));
-    }
-
-    public function test_candidates_last_use_counts_a_later_legacy_play_but_not_another_accounts_use(): void
-    {
-        $this->items([[10, 1, 'Catan', 1, ['Candidate' => 'Sam']]]);
-        $this->runSql("INSERT INTO uses (artifact_id, user_id, use_date) VALUES (10, 1, '2026-01-01'), (10, 2, '2026-06-01')");
-        $this->runSql("INSERT INTO responses (Title, user_id, PlayDate) VALUES (10, 1, '2026-03-01')");
-
-        $this->assertSame('2026-03-01', candidate_items($this->db, 1, ['1'])[0]['last_use']);
-    }
-
-    public function test_candidates_match_online_and_excluded_names_case_insensitively(): void
-    {
-        $this->items([
-            [10, 1, 'Catan', 1, ['Candidate' => 'Sam']],
-            [11, 1, 'Azul', 1, ['Candidate' => 'Jo ONLINE']],
-            [12, 1, 'Brass', 1, ['Candidate' => 'Lee']],
-        ]);
-
-        $this->assertSame(['Azul'], $this->titles(candidate_items($this->db, 1, ['1'], ['online' => 'only'])));
-        $this->assertSame(['Brass', 'Catan'], $this->titles(candidate_items($this->db, 1, ['1'], ['online' => 'hide'])));
-        $this->assertSame(['Brass'], $this->titles(
-            candidate_items($this->db, 1, ['1'], ['online' => 'hide', 'exclude_names' => ['SAM']])
-        ));
-    }
-
-    public function test_candidates_order_by_type_name_then_candidate_then_title_ignoring_case(): void
-    {
-        $this->items([
-            [10, 1, 'Zoo', 2, ['Candidate' => 'Sam']],
-            [11, 1, 'beta', 1, ['Candidate' => 'sam']],
-            [12, 1, 'Alpha', 1, ['Candidate' => 'Sam']],
-            [13, 1, 'Gamma', 1, ['Candidate' => 'Ann']],
-        ]);
-
-        $this->assertSame(['Gamma', 'Alpha', 'beta', 'Zoo'], $this->titles(candidate_items($this->db, 1, ['1', '2'])));
     }
 
     public function test_characteristic_items_never_lists_another_owners_item(): void

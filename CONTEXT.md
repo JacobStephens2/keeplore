@@ -140,7 +140,7 @@ What one BoardGameGeek poll reply says the community voted: the Best player coun
 _Avoid_: BGG poll index (the stored Search BGG index).
 
 **Candidate**:
-An item's free-text note of the group and setting it is earmarked for, as in '03: Ann, Ben at home'. Blank or '0' means the item is not a candidate. Explore's Candidates page lists them, and every page that marks an item as a Candidate reads it from one rule.
+An item's free-text note of the group and setting it is earmarked for, as in '03: Ann, Ben at home'. Blank or '0' means the item is not a candidate. Explore's Candidates page lists them, and every page that marks an item as a Candidate reads it from one rule. The Candidates page module reads the owner's filtered Items, prepares both parts of each note (Users and Group and Setting), and marks Group Date and Last use independently on or before the cutoff. It counts the owner's default use interval back from the App day to find that cutoff.
 
 **BGG reviewer**:
 A BoardGameGeek user, such as Gyges, whose ratings and comments on the owner's items are imported or entered by hand. The owner names their own reviewer on Settings, whether their own BGG account or someone else's, and may have older ones from earlier imports. Settings imports all of their ratings in the background as a **BGG import**. Items and Search BGG show one column per reviewer; Search BGG fills it from the owner's items that link to the game, kept or not.
