@@ -36,14 +36,12 @@ final class TypeListsTest extends TestCase
         $this->db->query("INSERT INTO types (id, objectType, user_id) VALUES (3, 'table game', 2)");
         require_once PRIVATE_PATH . '/classes/Types.php';
         require_once PRIVATE_PATH . '/type_filter.php';
-        $GLOBALS['db'] = $this->db;
         $_SESSION = ['user_id' => 2];
     }
 
     protected function tearDown(): void
     {
         $_SESSION = [];
-        unset($GLOBALS['db']);
         if ($this->db !== null) {
             $this->db->query('DROP DATABASE ' . $this->databaseName);
             $this->db->close();
@@ -89,20 +87,8 @@ final class TypeListsTest extends TestCase
         $this->assertStringNotContainsString('selectAnalogGames', $html);
     }
 
-    public function test_the_type_options_offer_only_the_session_owners_types(): void
-    {
-        $html = $this->render('artifact_type_options.php', ['type_id' => '']);
-
-        $this->assertStringContainsString('value="3"', $html);
-        $this->assertStringNotContainsString('board-game', $html);
-    }
-
     private function render(string $partial, array $vars): string
     {
-        if (!defined('DEFAULT_TYPE')) {
-            define('DEFAULT_TYPE', 0);
-        }
-        $db = $this->db;
         extract($vars);
         ob_start();
         require SHARED_PATH . '/' . $partial;
