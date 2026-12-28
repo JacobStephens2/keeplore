@@ -48,18 +48,30 @@ class BggLookupTest extends TestCase
         );
     }
 
-    public function test_search_json_keeps_at_most_twenty_candidates(): void
+    public function test_search_keeps_at_most_twenty_candidates(): void
     {
         $items = [];
         for ($id = 1; $id <= 30; $id++) {
             $items[] = ['objectid' => $id, 'name' => 'Game ' . $id];
         }
 
-        $candidates = bgg_search_candidates_from_json(json_encode(['items' => $items]));
+        $result = bgg_search('Game 1', function () use ($items) {
+            return json_encode(['items' => $items]);
+        });
 
-        $this->assertCount(20, $candidates);
-        $this->assertSame(['id' => 1, 'name' => 'Game 1'], $candidates[0]);
-        $this->assertSame(['id' => 20, 'name' => 'Game 20'], $candidates[19]);
+        $this->assertTrue($result['ok']);
+        $this->assertCount(20, $result['candidates']);
+        $this->assertSame(['id' => 1, 'name' => 'Game 1'], $result['candidates'][0]);
+        $this->assertSame(['id' => 20, 'name' => 'Game 20'], $result['candidates'][19]);
+
+        $items[] = ['objectid' => 373106, 'name' => 'Sky Team'];
+        $result = bgg_search('Sky Team', function () use ($items) {
+            return json_encode(['items' => $items]);
+        });
+
+        $this->assertTrue($result['ok']);
+        $this->assertCount(20, $result['candidates']);
+        $this->assertContains(373106, array_column($result['candidates'], 'id'));
     }
 
     public function test_sky_team_payloads_fill_create_form_fields(): void
@@ -604,6 +616,43 @@ class BggLookupTest extends TestCase
             static fn ($number) => 'word' . $number,
             range(2, 60)
         )), $variants[1]);
+    }
+
+    public function test_search_tries_colon_variants_of_the_derived_name_within_the_cap(): void
+    {
+        $query = 'alpha bravo charlie delta echo foxtrot golf hotel india (The)';
+        $answer = 'The alpha: bravo charlie delta echo foxtrot golf hotel india';
+        $calls = 0;
+        $result = bgg_search($query, function ($url) use (&$calls, $answer) {
+            $calls++;
+            if (str_contains($url, rawurlencode($answer))) {
+                return json_encode(['items' => [['objectid' => 777, 'name' => $answer]]]);
+            }
+            return '{"items":[]}';
+        });
+
+        $this->assertTrue($result['ok']);
+        $this->assertSame(777, $result['preferred']['id']);
+        $this->assertLessThanOrEqual(10, $calls);
+    }
+
+    public function test_search_still_prefers_an_exact_match_listed_after_twenty_candidates(): void
+    {
+        $items = [];
+        for ($id = 1; $id <= 24; $id++) {
+            $items[] = ['objectid' => $id, 'name' => 'Other ' . $id];
+        }
+        $items[] = ['objectid' => 373106, 'name' => 'Sky Team'];
+
+        $calls = 0;
+        $result = bgg_search('Sky Team', function () use (&$calls, $items) {
+            $calls++;
+            return json_encode(['items' => $items]);
+        });
+
+        $this->assertTrue($result['ok']);
+        $this->assertSame(373106, $result['preferred']['id']);
+        $this->assertSame(1, $calls);
     }
 
     public function test_search_reports_unreachable_bgg(): void

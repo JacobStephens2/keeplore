@@ -22,9 +22,6 @@ function bgg_search_candidates_from_json($json) {
   $candidates = [];
   $seen = [];
   foreach ($data['items'] as $item) {
-    if (count($candidates) >= BGG_SEARCH_CANDIDATE_LIMIT) {
-      break;
-    }
     if (!is_array($item)) {
       continue;
     }
@@ -260,13 +257,27 @@ function bgg_search_query_variants($query) {
   }
   $names = bgg_search_names($query);
   $variants = $names;
+  // Colon placements are tried in position order across every name, so
+  // the cap is shared instead of spent on the first name alone.
+  $colon_slots = BGG_LOOKUP_SEARCH_LIMIT - count($variants);
+  $colon_variants = [];
   foreach ($names as $name) {
-    $remaining = BGG_LOOKUP_SEARCH_LIMIT - count($variants);
-    if ($remaining <= 0) {
-      break;
+    $colon_variants[] = bgg_colon_variants($name, $colon_slots);
+  }
+  for ($position = 0; count($variants) < BGG_LOOKUP_SEARCH_LIMIT; $position++) {
+    $added = false;
+    foreach ($colon_variants as $by_name) {
+      if (!array_key_exists($position, $by_name)) {
+        continue;
+      }
+      $added = true;
+      $variants[] = $by_name[$position];
+      if (count($variants) >= BGG_LOOKUP_SEARCH_LIMIT) {
+        break;
+      }
     }
-    foreach (bgg_colon_variants($name, $remaining) as $variant) {
-      $variants[] = $variant;
+    if (!$added) {
+      break;
     }
   }
   return array_values(array_unique($variants));
@@ -285,14 +296,14 @@ function bgg_search_names($query) {
   return $names;
 }
 
-function bgg_colon_variants($name, $limit = null) {
+function bgg_colon_variants($name, $limit) {
   if (str_contains($name, ':')) {
     return [];
   }
   $words = preg_split('/\s+/', $name, -1, PREG_SPLIT_NO_EMPTY);
   $variants = [];
   for ($i = 1; $i < count($words); $i++) {
-    if ($limit !== null && count($variants) >= $limit) {
+    if (count($variants) >= $limit) {
       break;
     }
     $variants[] = implode(' ', array_slice($words, 0, $i)) . ': ' . implode(' ', array_slice($words, $i));
@@ -352,10 +363,18 @@ function bgg_search($query, $get_json = null) {
     ];
   }
 
+  // The preferred candidate is chosen from the whole reply, then the
+  // list a lookup enriches is cut, keeping the preferred candidate in it.
+  $preferred = bgg_preferred_candidate($candidates, $query);
+  $candidates = array_slice($candidates, 0, BGG_SEARCH_CANDIDATE_LIMIT);
+  if ($preferred !== null && !in_array($preferred, $candidates, true)) {
+    $candidates[BGG_SEARCH_CANDIDATE_LIMIT - 1] = $preferred;
+  }
+
   return [
     'ok' => true,
     'candidates' => $candidates,
-    'preferred' => bgg_preferred_candidate($candidates, $query),
+    'preferred' => $preferred,
   ];
 }
 
