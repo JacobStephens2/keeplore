@@ -48,6 +48,20 @@ class BggLookupTest extends TestCase
         );
     }
 
+    public function test_search_json_keeps_at_most_twenty_candidates(): void
+    {
+        $items = [];
+        for ($id = 1; $id <= 30; $id++) {
+            $items[] = ['objectid' => $id, 'name' => 'Game ' . $id];
+        }
+
+        $candidates = bgg_search_candidates_from_json(json_encode(['items' => $items]));
+
+        $this->assertCount(20, $candidates);
+        $this->assertSame(['id' => 1, 'name' => 'Game 1'], $candidates[0]);
+        $this->assertSame(['id' => 20, 'name' => 'Game 20'], $candidates[19]);
+    }
+
     public function test_sky_team_payloads_fill_create_form_fields(): void
     {
         $cover = 'https://cf.geekdo-images.com/uXMeQzNenHb3zK7Hoa6b2w__itemrep/img/oaw-LYEIaB20e79Y568JgyHZ5NQ=/fit-in/246x300/filters:strip_icc()/pic7398904.jpg';
@@ -556,6 +570,40 @@ class BggLookupTest extends TestCase
         $this->assertTrue($result['ok']);
         $this->assertSame(189686, $result['preferred']['id']);
         $this->assertSame('T.I.M.E Stories: Under the Mask', $result['preferred']['name']);
+    }
+
+    public function test_search_makes_at_most_ten_searches_for_a_long_name(): void
+    {
+        $query = implode(' ', array_map(
+            static fn ($number) => 'word' . $number,
+            range(1, 60)
+        ));
+        $calls = 0;
+        $result = bgg_search($query, function () use (&$calls) {
+            $calls++;
+            return '{"items":[]}';
+        });
+
+        $this->assertSame(10, $calls);
+        $this->assertFalse($result['ok']);
+        $this->assertSame('No BoardGameGeek match for that name.', $result['error']);
+    }
+
+    public function test_query_variants_are_capped_for_a_long_name(): void
+    {
+        $query = implode(' ', array_map(
+            static fn ($number) => 'word' . $number,
+            range(1, 60)
+        ));
+
+        $variants = bgg_search_query_variants($query);
+
+        $this->assertCount(10, $variants);
+        $this->assertSame($query, $variants[0]);
+        $this->assertSame('word1: ' . implode(' ', array_map(
+            static fn ($number) => 'word' . $number,
+            range(2, 60)
+        )), $variants[1]);
     }
 
     public function test_search_reports_unreachable_bgg(): void

@@ -3,6 +3,16 @@
 require_once __DIR__ . '/bgg_link.php';
 require_once __DIR__ . '/bgg_polls.php';
 
+// The most searches one lookup makes: the typed name, any derived name,
+// then colon placements in order. A longer name keeps the fallback
+// from an earlier search.
+const BGG_LOOKUP_SEARCH_LIMIT = 10;
+
+// The most candidates one search keeps. The search asks BoardGameGeek
+// for this many; keeping no more bounds the per-candidate fetches a
+// lookup makes when a reply lists more.
+const BGG_SEARCH_CANDIDATE_LIMIT = 20;
+
 function bgg_search_candidates_from_json($json) {
   $data = json_decode((string) $json, true);
   if (!is_array($data) || !isset($data['items']) || !is_array($data['items'])) {
@@ -12,6 +22,9 @@ function bgg_search_candidates_from_json($json) {
   $candidates = [];
   $seen = [];
   foreach ($data['items'] as $item) {
+    if (count($candidates) >= BGG_SEARCH_CANDIDATE_LIMIT) {
+      break;
+    }
     if (!is_array($item)) {
       continue;
     }
@@ -248,7 +261,11 @@ function bgg_search_query_variants($query) {
   $names = bgg_search_names($query);
   $variants = $names;
   foreach ($names as $name) {
-    foreach (bgg_colon_variants($name) as $variant) {
+    $remaining = BGG_LOOKUP_SEARCH_LIMIT - count($variants);
+    if ($remaining <= 0) {
+      break;
+    }
+    foreach (bgg_colon_variants($name, $remaining) as $variant) {
       $variants[] = $variant;
     }
   }
@@ -268,13 +285,16 @@ function bgg_search_names($query) {
   return $names;
 }
 
-function bgg_colon_variants($name) {
+function bgg_colon_variants($name, $limit = null) {
   if (str_contains($name, ':')) {
     return [];
   }
   $words = preg_split('/\s+/', $name, -1, PREG_SPLIT_NO_EMPTY);
   $variants = [];
   for ($i = 1; $i < count($words); $i++) {
+    if ($limit !== null && count($variants) >= $limit) {
+      break;
+    }
     $variants[] = implode(' ', array_slice($words, 0, $i)) . ': ' . implode(' ', array_slice($words, $i));
   }
   return $variants;
@@ -294,7 +314,7 @@ function bgg_search($query, $get_json = null) {
   $fallback = [];
   $comparable_names = array_map('bgg_comparable_name', bgg_search_names($query));
   foreach (bgg_search_query_variants($query) as $index => $variant) {
-    $url = bgg_api_root() . '/geekitems?objecttype=thing&search=' . rawurlencode($variant) . '&showcount=20';
+    $url = bgg_api_root() . '/geekitems?objecttype=thing&search=' . rawurlencode($variant) . '&showcount=' . BGG_SEARCH_CANDIDATE_LIMIT;
     try {
       $json = bgg_fetch($url, $get_json);
     } catch (Throwable $e) {
