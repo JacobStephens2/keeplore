@@ -444,6 +444,8 @@ function collection_plan(array $collection, array $kept_games, array $play_summa
     $items = [];
     $occasionItems = [];
     $inCollectionIds = [];
+    $activeById = [];
+    $occasionById = [];
     foreach ($allItems as $item) {
         $item['plays_in_window'] = (int) ($byItem[$item['id']] ?? 0);
         $item['shelf'] = (string) ($item['shelf'] ?? '');
@@ -452,8 +454,10 @@ function collection_plan(array $collection, array $kept_games, array $play_summa
         if ($item['shelf'] === 'occasion') {
             $item['links'] = collection_parse_buy_links($item['buy_links']);
             $occasionItems[] = $item;
+            $occasionById[$item['id']] = $item;
         } else {
             $items[] = $item;
+            $activeById[$item['id']] = $item;
         }
     }
 
@@ -565,6 +569,36 @@ function collection_plan(array $collection, array $kept_games, array $play_summa
         $totalKeptPlays += (int) ($byItem[$game['id']] ?? 0);
     }
 
+    // Kept games with >=1 recorded play in the window (exact denominator of play coverage).
+    $playedInWindow = [];
+    foreach ($kept_games as $game) {
+        $plays = (int) ($byItem[$game['id']] ?? 0);
+        if ($plays <= 0) {
+            continue;
+        }
+        $inCollection = isset($activeById[$game['id']]);
+        $shelf = $inCollection
+            ? (string) ($activeById[$game['id']]['shelf'] ?? '')
+            : (isset($occasionById[$game['id']]) ? 'occasion' : '');
+        $game['plays_in_window'] = $plays;
+        $game['play_share'] = $totalKeptPlays > 0 ? round(100.0 * $plays / $totalKeptPlays, 1) : 0.0;
+        $game['in_collection'] = $inCollection;
+        $game['shelf'] = $shelf;
+        $playedInWindow[] = $game;
+    }
+    usort($playedInWindow, function (array $a, array $b): int {
+        $playCmp = $b['plays_in_window'] <=> $a['plays_in_window'];
+        if ($playCmp !== 0) {
+            return $playCmp;
+        }
+        $dateA = (string) ($a['last_use'] ?? '');
+        $dateB = (string) ($b['last_use'] ?? '');
+        if ($dateA !== $dateB) {
+            return $dateB <=> $dateA;
+        }
+        return strcasecmp((string) $a['Title'], (string) $b['Title']) ?: ((int) $a['id'] <=> (int) $b['id']);
+    });
+
     $pareto = [
         'total_boxes' => count($items),
         'kept_boxes' => $keptBoxes,
@@ -655,6 +689,7 @@ function collection_plan(array $collection, array $kept_games, array $play_summa
             'text' => $occasionText,
         ],
         'cull_candidates' => $cullCandidates,
+        'played_in_window' => $playedInWindow,
         'text' => collection_plan_text($groups),
     ];
 }

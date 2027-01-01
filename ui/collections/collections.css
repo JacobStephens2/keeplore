@@ -211,6 +211,16 @@
 .collection-items-table.no-shelf.no-action .col-game { width: 56%; }
 .collection-items-table.no-tags.no-shelf.no-action .col-game { width: 71%; }
 
+/* Played-in-window table column widths (sum to 100%) */
+.collection-items-table.collection-played-table .col-game { width: 34%; }
+.collection-items-table.collection-played-table .col-sweet-spot { width: 12%; }
+.collection-items-table.collection-played-table .col-plays { width: 9%; }
+.collection-items-table.collection-played-table .col-play-share { width: 11%; }
+.collection-items-table.collection-played-table .col-last-use { width: 13%; }
+.collection-items-table.collection-played-table .col-status { width: 21%; }
+.collection-items-table.collection-played-table.no-status .col-game { width: 55%; }
+.collection-played-table .collection-cell-badges { align-items: center; }
+
 .collection-items-table tbody th[scope="row"] {
   text-transform: none;
   letter-spacing: 0;
@@ -314,6 +324,12 @@ html[data-theme="dark"] .collection-pill-exception {
 .collection-pill-secondary {
   border-style: dashed;
   opacity: .88;
+}
+.collection-pill-occasion {
+  border-style: dashed;
+  color: var(--accent, #0284c7);
+  border-color: color-mix(in srgb, var(--accent, #38bdf8) 40%, transparent);
+  background: color-mix(in srgb, var(--accent, #38bdf8) 8%, transparent);
 }
 .collection-page button.collection-remove-ghost {
   min-height: 24px;

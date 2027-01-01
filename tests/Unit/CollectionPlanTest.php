@@ -391,4 +391,56 @@ final class CollectionPlanTest extends TestCase
         $this->assertTrue($byCount[4]['is_custom_target']);
         $this->assertStringContainsString('2 custom', $plan['target_label']);
     }
+
+    public function test_played_in_window_lists_only_played_kept_games_with_shares_and_status(): void
+    {
+        $base = [
+            'MnP' => 2, 'MxP' => 4, 'SS' => '02', 'Age' => 8, 'MnT' => 20, 'MxT' => 40,
+            'is_kept' => true, 'is_in_secondary_collection' => false, 'to_get_rid_of' => false,
+            'tags' => [], 'note' => '', 'buy_links' => '',
+        ];
+        $front = ['id' => 1, 'Title' => 'Chess', 'shelf' => 'front', 'last_use' => '2026-12-01'] + $base;
+        $unassigned = ['id' => 2, 'Title' => 'Beta', 'shelf' => '', 'last_use' => '2026-10-01'] + $base;
+        $outsideRecent = ['id' => 3, 'Title' => 'Delta', 'shelf' => '', 'last_use' => '2026-11-01'] + $base;
+        $outsideAlpha = ['id' => 4, 'Title' => 'Alpha', 'shelf' => '', 'last_use' => '2026-11-01'] + $base;
+        $occasion = ['id' => 5, 'Title' => 'Occasion Game', 'shelf' => 'occasion', 'last_use' => '2026-09-01'] + $base;
+        $zeroPlays = ['id' => 6, 'Title' => 'Unplayed', 'shelf' => '', 'last_use' => '2020-01-01'] + $base;
+        $unkeptPlayed = ['id' => 7, 'Title' => 'Borrowed', 'is_kept' => false, 'shelf' => 'front', 'last_use' => '2026-12-10'] + $base;
+
+        $plan = \collection_plan(
+            ['name' => 'Window', 'items' => [$front, $unassigned, $occasion, $unkeptPlayed], 'play_since' => '2022-01-01'],
+            [$front, $unassigned, $outsideRecent, $outsideAlpha, $occasion, $zeroPlays],
+            ['by_player_count' => [2 => 10], 'by_item' => [1 => 5, 2 => 2, 3 => 2, 4 => 2, 5 => 1, 6 => 0, 7 => 9]]
+        );
+
+        $played = $plan['played_in_window'];
+        // Excludes unkept (id=7) and zero-play kept (id=6); sorts by plays DESC, last_use DESC, Title ASC.
+        $this->assertSame(['Chess', 'Alpha', 'Delta', 'Beta', 'Occasion Game'], array_column($played, 'Title'));
+
+        // Sums reconcile exactly with play coverage numerator and denominator.
+        $totalPlayed = array_sum(array_column($played, 'plays_in_window'));
+        $inCollectionPlayed = array_sum(array_column(
+            array_filter($played, fn (array $g): bool => !empty($g['in_collection'])),
+            'plays_in_window'
+        ));
+        $this->assertSame(12, $totalPlayed);
+        $this->assertSame($plan['pareto']['total_kept_plays'], $totalPlayed);
+        $this->assertSame(7, $inCollectionPlayed);
+        $this->assertSame($plan['pareto']['plays_covered'], $inCollectionPlayed);
+
+        $byId = array_column($played, null, 'id');
+        $this->assertEqualsWithDelta(41.7, $byId[1]['play_share'], 0.01);
+        $this->assertTrue($byId[1]['in_collection']);
+        $this->assertSame('front', $byId[1]['shelf']);
+
+        $this->assertTrue($byId[2]['in_collection']);
+        $this->assertSame('', $byId[2]['shelf']);
+
+        $this->assertFalse($byId[3]['in_collection']);
+        $this->assertSame('', $byId[3]['shelf']);
+
+        $this->assertFalse($byId[5]['in_collection']);
+        $this->assertSame('occasion', $byId[5]['shelf']);
+        $this->assertEqualsWithDelta(8.3, $byId[5]['play_share'], 0.01);
+    }
 }
