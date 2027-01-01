@@ -23,6 +23,7 @@ if (is_post_request()) {
         foreach (['name', 'notes', 'target_mode', 'min_per_count', 'slot_budget', 'max_count', 'play_since'] as $field) {
             $values[$field] = is_string($_POST[$field] ?? null) ? $_POST[$field] : '';
         }
+        $values['custom_targets'] = is_array($_POST['custom_targets'] ?? null) ? $_POST['custom_targets'] : [];
     } catch (OutOfBoundsException $error) {
         error_404();
     }
@@ -30,7 +31,7 @@ if (is_post_request()) {
 $page_title = 'Edit ' . $collection['name'];
 include(SHARED_PATH . '/header.php');
 ?>
-<link rel="stylesheet" href="<?php echo url_for('/collections/collections.css?v=3'); ?>">
+<link rel="stylesheet" href="<?php echo url_for('/collections/collections.css?v=4'); ?>">
 <main class="collection-page">
     <header class="page-header">
         <p class="section-label"><a href="<?php echo url_for('/collections/show.php?id=' . $id); ?>"><?php echo h($collection['name']); ?></a></p>
@@ -60,6 +61,22 @@ include(SHARED_PATH . '/header.php');
         </div>
         <label for="play_since">Count plays since <span class="menu-support">(optional, blank = all history)</span></label>
         <input type="date" id="play_since" name="play_since" value="<?php echo h($values['play_since']); ?>">
+        <fieldset class="collection-targets-fieldset">
+            <legend>Custom targets per count <span class="menu-support">(optional — blank uses formula, 0 clears target)</span></legend>
+            <div class="collection-targets-grid">
+                <?php
+                $editMax = max(2, min(20, (int) ($values['max_count'] ?: 12)));
+                $editCustom = is_array($values['custom_targets'] ?? null) ? $values['custom_targets'] : [];
+                for ($n = 2; $n <= $editMax; $n++) {
+                    $cVal = array_key_exists($n, $editCustom) ? (string) $editCustom[$n] : '';
+                    ?>
+                    <label>
+                        <span><?php echo $n; ?>p</span>
+                        <input type="number" name="custom_targets[<?php echo $n; ?>]" min="0" max="99" inputmode="numeric" placeholder="&mdash;" value="<?php echo h($cVal); ?>">
+                    </label>
+                <?php } ?>
+            </div>
+        </fieldset>
         <label for="notes">Notes <span class="menu-support">(optional)</span></label>
         <textarea id="notes" name="notes" rows="4" placeholder="Purpose, shelf limit, or curation rules"><?php echo h($values['notes']); ?></textarea>
         <div class="collection-actions">

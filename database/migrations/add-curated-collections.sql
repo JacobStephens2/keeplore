@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS curated_collections (
   slot_budget SMALLINT UNSIGNED NOT NULL DEFAULT 0,
   max_count TINYINT UNSIGNED NOT NULL DEFAULT 12,
   play_since DATE NULL DEFAULT NULL,
+  custom_targets TEXT NULL DEFAULT NULL,
   KEY idx_curated_collections_user (user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 

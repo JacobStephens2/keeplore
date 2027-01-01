@@ -174,6 +174,47 @@ final class CuratedCollectionsTest extends MySqlTestCase
         $this->assertSame(0, $api->all()[0]['occasion_count']);
     }
 
+    public function test_custom_targets_save_preserve_clear_and_reject_invalid_values(): void
+    {
+        $api = $this->collections();
+        $id = $api->save([
+            'name' => 'Custom Shelf',
+            'target_mode' => 'flat_min',
+            'min_per_count' => 3,
+            'max_count' => 5,
+            'custom_targets' => ['2' => '6', '4' => '0'],
+        ]);
+
+        $col = $api->find($id);
+        $this->assertSame([2 => 6, 4 => 0], $col['custom_targets']);
+
+        // Updating header without custom_targets preserves existing overrides.
+        $api->save(['name' => 'Custom Shelf 2', 'target_mode' => 'flat_min', 'min_per_count' => 3, 'max_count' => 5], $id);
+        $this->assertSame([2 => 6, 4 => 0], $api->find($id)['custom_targets']);
+
+        // Inline saveCustomTargets replaces overrides and feeds collection_plan targets.
+        $api->saveCustomTargets($id, [2 => 5, 3 => 2]);
+        $page = $api->page($id, [], []);
+        $byCount = array_column($page['plan']['coverage'], null, 'players');
+        $this->assertSame(5, $byCount[2]['target']);
+        $this->assertTrue($byCount[2]['is_custom_target']);
+        $this->assertSame(3, $byCount[2]['formula_target']);
+        $this->assertSame(2, $byCount[3]['target']);
+        $this->assertSame(3, $byCount[4]['target']);
+        $this->assertFalse($byCount[4]['is_custom_target']);
+
+        try {
+            $api->saveCustomTargets($id, [2 => 'abc']);
+            $this->fail('Accepted invalid custom target.');
+        } catch (\InvalidArgumentException) {
+            $this->addToAssertionCount(1);
+        }
+
+        // Clearing removes all overrides.
+        $api->saveCustomTargets($id, []);
+        $this->assertSame([], $api->find($id)['custom_targets']);
+    }
+
     public function test_copy_from_event_copies_name_notes_items_and_item_notes(): void
     {
         $this->runSql("INSERT INTO events (id, user_id, name, notes) VALUES (1, 1, 'Sweet Spots', 'Event notes');

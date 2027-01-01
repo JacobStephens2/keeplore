@@ -13,6 +13,8 @@
  * - collection_plan_view()
  * - collection_parse_buy_links()
  * - collection_validate_buy_links()
+ * - collection_parse_custom_targets()
+ * - collection_validate_custom_targets()
  * - collection_play_shares()
  * - collection_plan_targets()
  * - collection_plan()
@@ -30,7 +32,99 @@ function collection_plan_target_modes(): array
         'flat_min' => 'At least N per count',
         'proportional_topup' => 'Play-proportional + min floor',
         'proportional_scaled' => 'Play-proportional (scaled to floor)',
+        'custom' => 'Custom per count',
     ];
+}
+
+/**
+ * Parse a JSON string or array of per-player-count targets into [count => target].
+ * Counts outside 2..$max_count, blank entries, and targets outside 0..99 are ignored.
+ */
+function collection_parse_custom_targets($raw, int $max_count = 20): array
+{
+    $max_count = max(2, min(20, $max_count));
+    if (is_string($raw)) {
+        $raw = trim($raw);
+        if ($raw === '') {
+            return [];
+        }
+        $decoded = json_decode($raw, true);
+        if (!is_array($decoded)) {
+            return [];
+        }
+        $raw = $decoded;
+    }
+    if (!is_array($raw)) {
+        return [];
+    }
+    $targets = [];
+    foreach ($raw as $count => $value) {
+        if ($value === null || (is_string($value) && trim($value) === '')) {
+            continue;
+        }
+        if (!is_int($count) && !(is_string($count) && preg_match('/^\d+$/', $count))) {
+            continue;
+        }
+        $n = (int) $count;
+        if ($n < 2 || $n > $max_count) {
+            continue;
+        }
+        if (is_int($value) || (is_string($value) && preg_match('/^\s*\d+\s*$/', $value))) {
+            $t = (int) $value;
+            if ($t >= 0 && $t <= 99) {
+                $targets[$n] = $t;
+            }
+        }
+    }
+    ksort($targets, SORT_NUMERIC);
+    return $targets;
+}
+
+/**
+ * Validate per-player-count custom targets (JSON string or array).
+ * Blank entries are omitted; returns null when none remain, else normalized JSON.
+ */
+function collection_validate_custom_targets($raw): ?string
+{
+    if ($raw === null || (is_string($raw) && trim($raw) === '')) {
+        return null;
+    }
+    if (is_string($raw)) {
+        $decoded = json_decode(trim($raw), true);
+        if (!is_array($decoded)) {
+            throw new InvalidArgumentException('Each player-count target must be a whole number between 0 and 99.');
+        }
+        $raw = $decoded;
+    }
+    if (!is_array($raw)) {
+        throw new InvalidArgumentException('Each player-count target must be a whole number between 0 and 99.');
+    }
+    $clean = [];
+    foreach ($raw as $count => $value) {
+        if ($value === null || (is_string($value) && trim($value) === '')) {
+            continue;
+        }
+        if (!is_int($count) && !(is_string($count) && preg_match('/^\d+$/', $count))) {
+            throw new InvalidArgumentException('Player count must be between 2 and 20.');
+        }
+        $n = (int) $count;
+        if ($n < 2 || $n > 20) {
+            throw new InvalidArgumentException('Player count must be between 2 and 20.');
+        }
+        if (!(is_int($value) || (is_string($value) && preg_match('/^\s*\d+\s*$/', $value)))) {
+            throw new InvalidArgumentException('Each player-count target must be a whole number between 0 and 99.');
+        }
+        $t = (int) $value;
+        if ($t < 0 || $t > 99) {
+            throw new InvalidArgumentException('Each player-count target must be a whole number between 0 and 99.');
+        }
+        $clean[$n] = $t;
+    }
+    if ($clean === []) {
+        return null;
+    }
+    ksort($clean, SORT_NUMERIC);
+    return json_encode($clean, JSON_FORCE_OBJECT);
 }
 
 /** Shelf tiers supported per item inside a curated collection. */
@@ -156,6 +250,7 @@ function collection_plan_view(array $request, array $saved = []): array
         'min_per_count' => 0,
         'slot_budget' => 0,
         'max_count' => 12,
+        'custom_targets' => [],
     ];
 
     $pickDim = function (string $key) use ($request, $saved, $dimensions): string {
@@ -201,6 +296,9 @@ function collection_plan_view(array $request, array $saved = []): array
         2, 20, 12
     );
 
+    $rawCustom = array_key_exists('custom_targets', $request) ? $request['custom_targets'] : $saved['custom_targets'];
+    $customTargets = collection_parse_custom_targets($rawCustom, $maxCount);
+
     return [
         'by' => $by,
         'then' => $then,
@@ -213,6 +311,7 @@ function collection_plan_view(array $request, array $saved = []): array
         'min_per_count' => $minPerCount,
         'slot_budget' => $slotBudget,
         'max_count' => $maxCount,
+        'custom_targets' => $customTargets,
     ];
 }
 
@@ -254,7 +353,8 @@ function collection_play_shares(array $plays_by_player_count, int $max_count = 1
 }
 
 /**
- * Compute per-player-count slot targets for 2..$max_count under $mode.
+ * Compute per-player-count slot targets for 2..$max_count under $mode,
+ * overlaying optional $custom_targets (where 0 explicitly clears a count).
  * Every target is a minimum floor, never a maximum cap.
  */
 function collection_plan_targets(
@@ -262,58 +362,66 @@ function collection_plan_targets(
     int $min_per_count,
     int $slot_budget,
     array $play_shares,
-    int $max_count = 12
+    int $max_count = 12,
+    array $custom_targets = []
 ): array {
     $max_count = max(2, min(20, $max_count));
     $bucketCount = $max_count - 1;
-
-    if ($mode === 'none') {
-        return [];
-    }
+    $targets = [];
 
     if ($mode === 'flat_min') {
         $floor = max(1, $min_per_count);
-        $targets = [];
         for ($n = 2; $n <= $max_count; $n++) {
             $targets[$n] = $floor;
         }
-        return $targets;
-    }
-
-    // Build weights from multiplayer play counts, falling back to uniform when none are logged.
-    $weights = [];
-    for ($n = 2; $n <= $max_count; $n++) {
-        $weights[$n] = max(0, (int) ($play_shares['counts'][$n] ?? 0));
-    }
-    if (array_sum($weights) === 0) {
+    } elseif ($mode === 'proportional_topup' || $mode === 'proportional_scaled') {
+        // Build weights from multiplayer play counts, falling back to uniform when none are logged.
+        $weights = [];
         for ($n = 2; $n <= $max_count; $n++) {
-            $weights[$n] = 1;
+            $weights[$n] = max(0, (int) ($play_shares['counts'][$n] ?? 0));
         }
-    }
-
-    if ($mode === 'proportional_topup') {
-        $budget = $slot_budget > 0 ? $slot_budget : 45;
-        $base = collection_hamilton_apportion($weights, max($bucketCount, $budget), 1);
-        $floor = max(0, $min_per_count);
-        if ($floor > 1) {
-            foreach ($base as $n => $val) {
-                if ($val < $floor) {
-                    $base[$n] = $floor;
-                }
+        if (array_sum($weights) === 0) {
+            for ($n = 2; $n <= $max_count; $n++) {
+                $weights[$n] = 1;
             }
         }
-        return $base;
+
+        if ($mode === 'proportional_topup') {
+            $budget = $slot_budget > 0 ? $slot_budget : 45;
+            $base = collection_hamilton_apportion($weights, max($bucketCount, $budget), 1);
+            $floor = max(0, $min_per_count);
+            if ($floor > 1) {
+                foreach ($base as $n => $val) {
+                    if ($val < $floor) {
+                        $base[$n] = $floor;
+                    }
+                }
+            }
+            $targets = $base;
+        } else {
+            $floor = max(1, $min_per_count);
+            $defaultBudget = max($floor * $bucketCount, $floor >= 3 ? 75 : 45);
+            $budget = $slot_budget > 0 ? $slot_budget : $defaultBudget;
+            $budget = max($budget, $floor * $bucketCount);
+            $targets = collection_hamilton_apportion($weights, $budget, $floor);
+        }
     }
 
-    if ($mode === 'proportional_scaled') {
-        $floor = max(1, $min_per_count);
-        $defaultBudget = max($floor * $bucketCount, $floor >= 3 ? 75 : 45);
-        $budget = $slot_budget > 0 ? $slot_budget : $defaultBudget;
-        $budget = max($budget, $floor * $bucketCount);
-        return collection_hamilton_apportion($weights, $budget, $floor);
+    foreach ($custom_targets as $n => $value) {
+        $n = (int) $n;
+        $value = (int) $value;
+        if ($n < 2 || $n > $max_count) {
+            continue;
+        }
+        if ($value === 0) {
+            unset($targets[$n]);
+        } elseif ($value > 0 && $value <= 99) {
+            $targets[$n] = $value;
+        }
     }
 
-    return [];
+    ksort($targets, SORT_NUMERIC);
+    return $targets;
 }
 
 /**
@@ -350,7 +458,9 @@ function collection_plan(array $collection, array $kept_games, array $play_summa
     }
 
     $playShares = collection_play_shares($play_summary['by_player_count'] ?? [], $maxCount);
-    $targets = collection_plan_targets($targetMode, $minPerCount, $slotBudget, $playShares, $maxCount);
+    $customTargets = $view['custom_targets'];
+    $formulaTargets = collection_plan_targets($targetMode, $minPerCount, $slotBudget, $playShares, $maxCount, []);
+    $targets = collection_plan_targets($targetMode, $minPerCount, $slotBudget, $playShares, $maxCount, $customTargets);
 
     // Count actual sweet-spot appearances, Front shelf, and casual/main/other roles in 2..$maxCount.
     $actual = [];
@@ -414,6 +524,8 @@ function collection_plan(array $collection, array $kept_games, array $play_summa
             'main' => $mainByCount[$n],
             'other' => $otherByCount[$n],
             'target' => $target,
+            'formula_target' => $formulaTargets[$n] ?? null,
+            'is_custom_target' => array_key_exists($n, $customTargets),
             'status' => $status,
             'slot_share' => $totalSlots > 0 ? round(100.0 * $actual[$n] / $totalSlots, 1) : 0.0,
             'play_count' => $playShares['counts'][$n],
@@ -526,7 +638,8 @@ function collection_plan(array $collection, array $kept_games, array $play_summa
 
     return [
         'view' => $view,
-        'target_label' => collection_target_label($targetMode, $minPerCount, $slotBudget, $maxCount),
+        'target_label' => collection_target_label($targetMode, $minPerCount, $slotBudget, $maxCount, count($customTargets)),
+        'has_targets' => $targets !== [],
         'groups' => $groups,
         'active_count' => count($items),
         'filtered_count' => count($displayItems),
@@ -615,27 +728,32 @@ function collection_hamilton_apportion(array $weights, int $total_slots, int $fl
 }
 
 /** Internal. Human-readable label for a collection's target rule. */
-function collection_target_label(string $mode, int $min_per_count, int $slot_budget, int $max_count): string
+function collection_target_label(string $mode, int $min_per_count, int $slot_budget, int $max_count, int $custom_count = 0): string
 {
+    if ($mode === 'custom') {
+        return "Custom targets (2p–{$max_count}p)";
+    }
     if ($mode === 'flat_min') {
         $floor = max(1, $min_per_count);
-        return "At least {$floor} per count (2p–{$max_count}p)";
-    }
-    if ($mode === 'proportional_topup') {
+        $base = "At least {$floor} per count (2p–{$max_count}p)";
+    } elseif ($mode === 'proportional_topup') {
         $budget = $slot_budget > 0 ? $slot_budget : 45;
         $floor = max(0, $min_per_count);
-        return $floor > 1
+        $base = $floor > 1
             ? "Play-proportional ({$budget} slots) + ≥{$floor} floor (2p–{$max_count}p)"
             : "Play-proportional ({$budget} slots, floor ≥1, 2p–{$max_count}p)";
-    }
-    if ($mode === 'proportional_scaled') {
+    } elseif ($mode === 'proportional_scaled') {
         $floor = max(1, $min_per_count);
         $bucketCount = $max_count - 1;
         $defaultBudget = max($floor * $bucketCount, $floor >= 3 ? 75 : 45);
         $budget = max($floor * $bucketCount, $slot_budget > 0 ? $slot_budget : $defaultBudget);
-        return "Play-proportional scaled ({$budget} slots, floor ≥{$floor}, 2p–{$max_count}p)";
+        $base = "Play-proportional scaled ({$budget} slots, floor ≥{$floor}, 2p–{$max_count}p)";
+    } elseif ($custom_count > 0) {
+        return "Custom targets ({$custom_count} " . ($custom_count === 1 ? 'count' : 'counts') . ')';
+    } else {
+        return 'No target';
     }
-    return 'No target';
+    return $custom_count > 0 ? $base . " · {$custom_count} custom" : $base;
 }
 
 /** Internal. Build nested groups (by, then). */
