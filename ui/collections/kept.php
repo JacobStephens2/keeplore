@@ -2,31 +2,15 @@
 require_once('../../private/initialize.php');
 require_login();
 require_once(PRIVATE_PATH . '/classes/CuratedCollections.php');
-require_once(PRIVATE_PATH . '/collection_plan.php');
 require_once(SHARED_PATH . '/collection_view.php');
 
 $collectionsApi = new CuratedCollections($db, (int) $_SESSION['user_id']);
-$dimensions = collection_plan_dimensions();
-$targetModes = collection_plan_target_modes();
+$page = $collectionsApi->keptPage($_GET, $_SESSION['collection_view']['kept'] ?? []);
+$_SESSION['collection_view']['kept'] = $page['remember'];
 
-$view = collection_plan_view($_GET, $_SESSION['collection_view']['kept'] ?? [
-    'by' => 'players',
-    'then' => 'none',
-    'tags' => '',
-    'order' => 'asc',
-    'play_since' => '',
-    'include_to_get_rid_of' => false,
-    'target_mode' => 'none',
-    'min_per_count' => 0,
-    'slot_budget' => 0,
-    'max_count' => 12,
-]);
-$_SESSION['collection_view']['kept'] = $view;
-$byTag = $view['by'] === 'tag' || $view['then'] === 'tag';
-
-$collection = $collectionsApi->keptCollection($view['include_to_get_rid_of']);
-$playSummary = $collectionsApi->playSummary($view['play_since']);
-$plan = collection_plan($collection, $collectionsApi->keptGames($view['include_to_get_rid_of']), $playSummary, $view);
+['collection' => $collection, 'plan' => $plan, 'dimensions' => $dimensions,
+    'target_modes' => $targetModes, 'by_tag' => $byTag] = $page;
+$view = $plan['view'];
 
 $page_title = 'My Kept Collection';
 include(SHARED_PATH . '/header.php');

@@ -72,14 +72,51 @@ final class CuratedCollections
         return $row;
     }
 
-    /** Virtual live collection built from the owner's kept game items. */
-    public function keptCollection(bool $includeToGetRidOf = false): array
+    /** A saved collection, its Add games choices and its comparison with Kept games. */
+    public function page(int $id, array $request, array $remembered): ?array
     {
+        $collection = $this->header($id);
+        if ($collection === null) {
+            return null;
+        }
+        $view = collection_plan_view($request, array_merge($remembered, $collection));
+        $membership = $this->storedItems($id);
+        $collection['is_live_kept'] = false;
+        $collection['items'] = [];
+        $toAdd = [];
+        $keptGames = [];
+        foreach ($this->items->list() as $item) {
+            if (isset($membership[$item['id']])) {
+                $collection['items'][] = $this->enrichedItem($item, $membership[$item['id']]['note']);
+            } else {
+                $toAdd[] = [
+                    'id' => (int) $item['id'],
+                    'Title' => $item['Title'],
+                    'facts' => item_play_facts($item, false),
+                    'is_kept' => artifact_is_kept($item),
+                    'is_game' => item_type_is_game($item['type_name'] ?? ''),
+                ];
+            }
+            if ($this->isKeptGame($item, false)) {
+                $keptGames[] = $item;
+            }
+        }
+
+        return $this->plannedPage($collection, $keptGames, $view) + [
+            'remember' => array_intersect_key($view, array_flip(['by', 'then', 'tags', 'order', 'play_since'])),
+            'items_to_add' => $toAdd,
+        ];
+    }
+
+    /** Compare the live shelf against exactly the games displayed on it. */
+    public function keptPage(array $request, array $remembered): array
+    {
+        $view = collection_plan_view($request, $remembered);
         $items = array_map(
             fn (array $item): array => $this->enrichedItem($item, ''),
-            $this->keptGames($includeToGetRidOf)
+            $this->keptGames($view['include_to_get_rid_of'])
         );
-        return [
+        $collection = [
             'id' => null,
             'name' => 'My Kept Collection',
             'notes' => 'Live view of your kept game items compared against your recorded multiplayer plays.',
@@ -91,20 +128,37 @@ final class CuratedCollections
             'items' => $items,
             'is_live_kept' => true,
         ];
+        return $this->plannedPage($collection, $items, $view) + [
+            'remember' => $view,
+            'target_modes' => collection_plan_target_modes(),
+        ];
+    }
+
+    private function plannedPage(array $collection, array $keptGames, array $view): array
+    {
+        $plays = $this->playSummary($view['play_since']);
+        return [
+            'collection' => $collection,
+            'plan' => collection_plan($collection, $keptGames, $plays, $view),
+            'dimensions' => collection_plan_dimensions(),
+            'by_tag' => $view['by'] === 'tag' || $view['then'] === 'tag',
+        ];
     }
 
     /** The owner's kept items whose type counts as a game (per item_type_is_game). */
     public function keptGames(bool $includeToGetRidOf = false): array
     {
-        $filters = ['kept' => true];
-        if (!$includeToGetRidOf) {
-            $filters['to_get_rid_of'] = false;
-        }
-        $kept = $this->items->list($filters);
         return array_values(array_filter(
-            $kept,
-            fn (array $item): bool => item_type_is_game($item['type_name'] ?? '')
+            $this->items->list(['kept' => true]),
+            fn (array $item): bool => $this->isKeptGame($item, $includeToGetRidOf)
         ));
+    }
+
+    private function isKeptGame(array $item, bool $includeToGetRidOf): bool
+    {
+        return artifact_is_kept($item)
+            && ($includeToGetRidOf || (int) $item['to_get_rid_of'] !== 1)
+            && item_type_is_game($item['type_name'] ?? '');
     }
 
     /** Creates or updates a saved collection. Returns its id. */
@@ -247,24 +301,6 @@ final class CuratedCollections
         });
     }
 
-    /** Owner's items not yet in the collection, for the Add games picker. */
-    public function itemsToAdd(int $collectionId): array
-    {
-        $this->requireCollection($collectionId);
-        $existing = $this->storedItems($collectionId);
-        $candidates = array_filter(
-            $this->items->list(),
-            fn (array $item): bool => !isset($existing[$item['id']])
-        );
-        return array_map(fn (array $item): array => [
-            'id' => (int) $item['id'],
-            'Title' => $item['Title'],
-            'facts' => item_play_facts($item, false),
-            'is_kept' => artifact_is_kept($item),
-            'is_game' => item_type_is_game($item['type_name'] ?? ''),
-        ], array_values($candidates));
-    }
-
     /** Owner's events available for one-click Copy from Event. */
     public function eventsToCopy(): array
     {
@@ -273,14 +309,13 @@ final class CuratedCollections
 
     /**
      * Play summary for the owner's game items on or after $since (or all history
-     * when null/blank):
+     * when blank):
      * - 'by_player_count': [participant_count => use_count] strictly for uses
      *   with >=2 recorded participants (avoids 1-player unlogged-co-player noise).
      * - 'by_item': [artifact_id => use_count] across all recorded uses in window.
      */
-    public function playSummary(?string $since = null): array
+    private function playSummary(string $since): array
     {
-        $since = collection_normalize_date((string) ($since ?? ''));
         $dateSql = $since !== '' ? ' AND u.use_date >= ?' : '';
         $types = $since !== '' ? 'is' : 'i';
         $params = $since !== '' ? [$this->userId, $since] : [$this->userId];

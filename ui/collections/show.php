@@ -2,31 +2,19 @@
 require_once('../../private/initialize.php');
 require_login();
 require_once(PRIVATE_PATH . '/classes/CuratedCollections.php');
-require_once(PRIVATE_PATH . '/collection_plan.php');
 require_once(SHARED_PATH . '/collection_view.php');
 
 $collectionsApi = new CuratedCollections($db, (int) $_SESSION['user_id']);
 $id = filter_var($_GET['id'] ?? '', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
-$collection = $id ? $collectionsApi->find($id) : null;
-if ($collection === null) {
+$page = $id ? $collectionsApi->page($id, $_GET, $_SESSION['collection_view'][$id] ?? []) : null;
+if ($page === null) {
     error_404();
 }
+$_SESSION['collection_view'][$id] = $page['remember'];
 
-$dimensions = collection_plan_dimensions();
-$view = collection_plan_view($_GET, array_merge($_SESSION['collection_view'][$id] ?? [], $collection));
-$_SESSION['collection_view'][$id] = [
-    'by' => $view['by'],
-    'then' => $view['then'],
-    'tags' => $view['tags'],
-    'order' => $view['order'],
-    'play_since' => $view['play_since'],
-];
-$byTag = $view['by'] === 'tag' || $view['then'] === 'tag';
-
-$keptGames = $collectionsApi->keptGames(false);
-$playSummary = $collectionsApi->playSummary($view['play_since']);
-$plan = collection_plan($collection, $keptGames, $playSummary, $view);
-$toAdd = $collectionsApi->itemsToAdd($id);
+['collection' => $collection, 'plan' => $plan, 'dimensions' => $dimensions,
+    'by_tag' => $byTag, 'items_to_add' => $toAdd] = $page;
+$view = $plan['view'];
 $toAcquire = $plan['to_acquire'];
 $cullCandidates = $plan['cull_candidates'];
 

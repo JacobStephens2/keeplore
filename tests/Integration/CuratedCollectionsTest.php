@@ -146,42 +146,128 @@ final class CuratedCollectionsTest extends MySqlTestCase
         $this->collections()->copyFromEvent(2);
     }
 
-    public function test_kept_collection_and_snapshot_kept_filter_to_games(): void
+    public function test_kept_page_compares_the_visible_games_including_remembered_flagged_games(): void
     {
-        $live = $this->collections()->keptCollection(false);
-        $this->assertTrue($live['is_live_kept']);
-        $this->assertSame([10], array_column($live['items'], 'id')); // skips to_get_rid_of (#11) & book (#12)
+        $this->runSql("INSERT INTO uses (artifact_id, user_id, use_date) VALUES
+            (11, 1, '2026-02-02'), (12, 1, '2026-02-02'), (20, 2, '2026-02-02')");
+        $api = $this->collections();
+        $page = $api->keptPage([], []);
+        $this->assertSame('Sweet spot', $page['dimensions']['players']);
+        $this->assertSame('At least N per count', $page['target_modes']['flat_min']);
+        $this->assertTrue($page['collection']['is_live_kept']);
+        $this->assertSame([10], array_column($page['collection']['items'], 'id'));
+        $this->assertSame(1, $page['plan']['pareto']['total_kept_plays']);
+        $this->assertSame([], $page['plan']['cull_candidates']);
 
-        $withRid = $this->collections()->keptCollection(true);
-        $this->assertSame([11, 10], array_column($withRid['items'], 'id')); // sorted by title: Azul (#11), Catan (#10)
+        $included = $api->keptPage(['include_to_get_rid_of' => 'on', 'max_count' => '30'], []);
+        $this->assertSame($included['plan']['view'], $included['remember']);
+        $again = $api->keptPage([], $included['remember']);
+        $this->assertSame(20, $again['plan']['view']['max_count']);
+        $this->assertSame([11, 10], array_column($again['collection']['items'], 'id'));
+        $this->assertSame(2, $again['plan']['pareto']['plays_covered']);
+        $this->assertSame(2, $again['plan']['pareto']['total_kept_plays']);
+        $this->assertSame([], $again['plan']['cull_candidates']);
 
+        $recent = $api->keptPage(['play_since' => '2026-02-02', 'by' => 'none'], $again['remember']);
+        $this->assertSame([1, 0], array_column($recent['plan']['groups'][0]['items'], 'plays_in_window'));
+        $this->assertSame(1, $recent['plan']['pareto']['total_kept_plays']);
+        $excluded = $api->keptPage(['include_to_get_rid_of' => '0'], $recent['remember']);
+        $this->assertSame([10], array_column($excluded['collection']['items'], 'id'));
+        $this->assertSame(0, $excluded['plan']['pareto']['total_kept_plays']);
+
+        $this->runSql("UPDATE games SET is_kept = 0 WHERE user_id = 1");
+        $empty = $api->keptPage([], $again['remember']);
+        $this->assertSame([], $empty['collection']['items']);
+        $this->assertSame(0, $empty['plan']['pareto']['total_kept_plays']);
+    }
+
+    public function test_snapshot_kept_filters_to_games(): void
+    {
         $snapId = $this->collections()->snapshotKept('Jan Snapshot', false);
         $snap = $this->collections()->find($snapId);
         $this->assertFalse($snap['is_live_kept']);
         $this->assertSame([10], array_column($snap['items'], 'id'));
     }
 
-    public function test_play_summary_filters_to_games_date_and_multiplayer_player_counts(): void
+    public function test_saved_page_keeps_membership_and_picker_separate_from_the_kept_comparison(): void
     {
-        // Fixture already has use id=1 on item 10. Replace with explicit uses:
+        $api = $this->collections();
+        $id = $api->save(['name' => 'Core shelf']);
+        $this->assertNull($this->collections(2)->page($id, [], []));
+        $this->assertNull($api->page(999, [], []));
+        $empty = $api->page($id, [], []);
+        $this->assertSame([], $empty['collection']['items']);
+        $this->assertSame([12, 11, 10, 13], array_column($empty['items_to_add'], 'id'));
+        $this->assertSame([10], array_column($empty['plan']['cull_candidates'], 'id'));
+        $this->assertSame('Tag', $empty['dimensions']['tag']);
+        $this->assertFalse($empty['by_tag']);
+
+        $this->runSql("UPDATE games SET Title = 'Azul', is_kept = 1 WHERE id = 13;
+            INSERT INTO games (id, user_id, Title, type_id, is_kept) VALUES
+                (14, 1, 'Carcassonne', 1, 0), (15, 1, 'Catan', 1, 0);
+            INSERT INTO item_tags (user_id, artifact_id, tag) VALUES (1, 10, 'casual');
+            INSERT INTO curated_collection_items (collection_id, artifact_id, note) VALUES
+                ($id, 20, 'Private'), ($id, 15, ''), ($id, 14, 'Try first'), ($id, 10, '')");
+        $page = $api->page($id, ['by' => 'tag'], []);
+        $this->assertTrue($page['by_tag']);
+        $this->assertSame([14, 10, 15], array_column($page['collection']['items'], 'id'));
+        $this->assertSame([12, 11, 13], array_column($page['items_to_add'], 'id'));
+        $this->assertSame([false, true, true], array_column($page['items_to_add'], 'is_game'));
+        $this->assertSame([14, 15], array_column($page['plan']['to_acquire']['items'], 'id'));
+        $this->assertContains('casual', array_column($page['plan']['groups'], 'label'));
+        $this->assertSame('Try first', $page['plan']['to_acquire']['items'][0]['note']);
+        $this->assertStringContainsString('Try first', $page['plan']['to_acquire']['text']);
+        $this->assertStringContainsString('Catan', $page['plan']['text']);
+        $this->assertSame([13], array_column($page['plan']['cull_candidates'], 'id'));
+        $this->assertSame(1, $page['plan']['pareto']['total_kept_plays']);
+    }
+
+    public function test_saved_page_applies_one_play_window_to_all_plays_and_multiplayer_targets(): void
+    {
+        $api = $this->collections();
+        $id = $api->save([
+            'name' => 'Two or three',
+            'target_mode' => 'proportional_scaled',
+            'slot_budget' => 6,
+            'max_count' => 3,
+            'play_since' => '2020-01-01',
+        ]);
+        $api->addItems($id, [10]);
         $this->runSql("DELETE FROM uses;
             INSERT INTO uses (id, artifact_id, user_id, use_date) VALUES
-                (10, 10, 1, '2026-06-01'), -- 2p game play (in window)
-                (11, 10, 1, '2026-06-02'), -- 1p game play (excluded from by_player_count, counted in by_item)
-                (12, 10, 1, '2020-01-01'), -- old 3p game play (filtered out by since)
-                (13, 12, 1, '2026-06-03'); -- book use (excluded from both)
+                (10, 10, 1, '2026-06-01'), (11, 10, 1, '2026-06-02'),
+                (12, 10, 1, '2026-05-31'), (13, 12, 1, '2026-06-03'),
+                (14, 13, 1, '2026-06-02'), (15, 20, 2, '2026-06-01');
             INSERT INTO uses_players (use_id, player_id, user_id) VALUES
-                (10, 100, 1), (10, 101, 1),
-                (11, 100, 1),
+                (10, 100, 1), (10, 101, 1), (11, 100, 1),
                 (12, 100, 1), (12, 101, 1), (12, 102, 1),
-                (13, 100, 1), (13, 101, 1);");
+                (13, 100, 1), (13, 101, 1),
+                (14, 100, 1), (14, 101, 1), (14, 102, 1),
+                (15, 200, 2), (15, 201, 2)");
 
-        $recent = $this->collections()->playSummary('2022-01-01');
-        $this->assertSame([2 => 1], $recent['by_player_count']);
-        $this->assertSame([10 => 2], $recent['by_item']);
+        $page = $api->page($id, [
+            'by' => 'none', 'order' => 'desc', 'play_since' => '2026-06-01',
+        ], ['max_count' => 8]);
+        $this->assertSame([
+            'by' => 'none', 'then' => 'none', 'tags' => '', 'order' => 'desc', 'play_since' => '2026-06-01',
+        ], $page['remember']);
+        $plan = $page['plan'];
+        $this->assertSame('2026-06-01', $plan['view']['play_since']);
+        $this->assertSame(2, $plan['groups'][0]['items'][0]['plays_in_window']);
+        $this->assertSame(2, $plan['pareto']['plays_covered']);
+        $this->assertSame(2, $plan['pareto']['total_kept_plays']);
+        $this->assertSame([2 => 1, 3 => 1], $plan['play_shares']['counts']);
+        $this->assertSame([3, 3], array_column($plan['coverage'], 'target'));
 
-        $allTime = $this->collections()->playSummary(null);
-        $this->assertSame([2 => 1, 3 => 1], $allTime['by_player_count']);
-        $this->assertSame([10 => 3], $allTime['by_item']);
+        $again = $api->page($id, [], $page['remember']);
+        $this->assertSame('none', $again['plan']['view']['by']);
+        $this->assertSame('2020-01-01', $again['plan']['view']['play_since']);
+        $this->assertSame(3, $again['plan']['pareto']['plays_covered']);
+        $this->assertSame([2, 4], array_column($again['plan']['coverage'], 'target'));
+
+        $override = $api->page($id, ['target_mode' => 'flat_min', 'min_per_count' => '5'], $again['remember']);
+        $this->assertSame([5, 5], array_column($override['plan']['coverage'], 'target'));
+        $restored = $api->page($id, [], $override['remember']);
+        $this->assertSame([2, 4], array_column($restored['plan']['coverage'], 'target'));
     }
 }
