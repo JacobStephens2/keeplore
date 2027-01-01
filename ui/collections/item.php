@@ -20,9 +20,13 @@ try {
         $added = $collectionsApi->addItems($collectionId, array_filter($ids, 'is_scalar'));
         $_SESSION['message'] = $added === 1 ? '1 game added.' : $added . ' games added.';
     } elseif ($action === 'update' && $itemId) {
-        $collectionsApi->updateItem($collectionId, $itemId, [
+        $changes = [
             'note' => is_string($_POST['note'] ?? null) ? $_POST['note'] : '',
-        ]);
+        ];
+        if (isset($_POST['shelf']) && is_string($_POST['shelf'])) {
+            $changes['shelf'] = $_POST['shelf'];
+        }
+        $collectionsApi->updateItem($collectionId, $itemId, $changes);
         $_SESSION['message'] = 'Saved.';
     } elseif ($action === 'remove' && $itemId) {
         $collectionsApi->removeItem($collectionId, $itemId);

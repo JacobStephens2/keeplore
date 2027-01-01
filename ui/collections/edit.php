@@ -30,7 +30,7 @@ if (is_post_request()) {
 $page_title = 'Edit ' . $collection['name'];
 include(SHARED_PATH . '/header.php');
 ?>
-<link rel="stylesheet" href="<?php echo url_for('/collections/collections.css?v=1'); ?>">
+<link rel="stylesheet" href="<?php echo url_for('/collections/collections.css?v=2'); ?>">
 <main class="collection-page">
     <header class="page-header">
         <p class="section-label"><a href="<?php echo url_for('/collections/show.php?id=' . $id); ?>"><?php echo h($collection['name']); ?></a></p>

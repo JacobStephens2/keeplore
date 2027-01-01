@@ -114,12 +114,25 @@ final class CuratedCollectionsTest extends MySqlTestCase
         $id = $this->collections()->save(['name' => 'Tier 1']);
 
         $this->assertSame(2, $this->collections()->addItems($id, [10, 11, 10]));
-        $this->collections()->updateItem($id, 10, ['note' => '2p anchor']);
+        $this->collections()->updateItem($id, 10, ['note' => '2p anchor', 'shelf' => 'front']);
 
         $items = $this->collections()->find($id)['items'];
         $this->assertCount(2, $items);
         $byId = array_column($items, null, 'id');
         $this->assertSame('2p anchor', $byId[10]['note']);
+        $this->assertSame('front', $byId[10]['shelf']);
+
+        $this->collections()->updateItem($id, 10, ['shelf' => 'exception']);
+        $byId = array_column($this->collections()->find($id)['items'], null, 'id');
+        $this->assertSame('2p anchor', $byId[10]['note']); // note preserved when omitted
+        $this->assertSame('exception', $byId[10]['shelf']);
+
+        try {
+            $this->collections()->updateItem($id, 10, ['shelf' => 'attic']);
+            $this->fail('Accepted invalid shelf tier.');
+        } catch (\InvalidArgumentException) {
+            $this->addToAssertionCount(1);
+        }
 
         $this->collections()->removeItem($id, 11);
         $this->assertCount(1, $this->collections()->find($id)['items']);
@@ -249,7 +262,7 @@ final class CuratedCollectionsTest extends MySqlTestCase
             'by' => 'none', 'order' => 'desc', 'play_since' => '2026-06-01',
         ], ['max_count' => 8]);
         $this->assertSame([
-            'by' => 'none', 'then' => 'none', 'tags' => '', 'order' => 'desc', 'play_since' => '2026-06-01',
+            'by' => 'none', 'then' => 'none', 'tags' => '', 'shelf' => '', 'order' => 'desc', 'play_since' => '2026-06-01',
         ], $page['remember']);
         $plan = $page['plan'];
         $this->assertSame('2026-06-01', $plan['view']['play_since']);
