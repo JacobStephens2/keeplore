@@ -46,6 +46,7 @@ final class ItemApiTest extends TestCase
         $this->runSql("INSERT INTO item_tags (user_id, artifact_id, tag) VALUES
             (1, 10, 'family'), (2, 20, 'mine')");
         $this->runSql(file_get_contents(PROJECT_PATH . '/database/migrations/add-events.sql'));
+        $this->runSql(file_get_contents(PROJECT_PATH . '/database/migrations/add-curated-collections.sql'));
         $this->runSql("INSERT INTO events (id, user_id, name) VALUES (1, 1, 'Beach week'), (2, 2, 'Game night')");
         $this->runSql('INSERT INTO event_items (event_id, artifact_id) VALUES (1, 10), (2, 20)');
         // Delete reaches every table that points at an Item.

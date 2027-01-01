@@ -153,7 +153,7 @@ final class CuratedCollectionsTest extends MySqlTestCase
         $this->assertSame([10], array_column($live['items'], 'id')); // skips to_get_rid_of (#11) & book (#12)
 
         $withRid = $this->collections()->keptCollection(true);
-        $this->assertSame([10, 11], array_column($withRid['items'], 'id'));
+        $this->assertSame([11, 10], array_column($withRid['items'], 'id')); // sorted by title: Azul (#11), Catan (#10)
 
         $snapId = $this->collections()->snapshotKept('Jan Snapshot', false);
         $snap = $this->collections()->find($snapId);
