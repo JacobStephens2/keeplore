@@ -21,7 +21,7 @@ if (is_post_request()) {
 $page_title = 'Delete ' . $collection['name'];
 include(SHARED_PATH . '/header.php');
 ?>
-<link rel="stylesheet" href="<?php echo url_for('/collections/collections.css?v=5'); ?>">
+<link rel="stylesheet" href="<?php echo url_for('/collections/collections.css?v=6'); ?>">
 <main class="collection-page">
     <h1>Delete collection</h1>
     <p>Delete <strong><?php echo h($collection['name']); ?></strong> and its list of <?php echo count($collection['items']); ?> games? The games themselves stay in Keeplore.</p>

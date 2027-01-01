@@ -25,7 +25,7 @@ $cullCandidates = $plan['cull_candidates'];
 $page_title = $collection['name'];
 include(SHARED_PATH . '/header.php');
 ?>
-<link rel="stylesheet" href="<?php echo url_for('/collections/collections.css?v=5'); ?>">
+<link rel="stylesheet" href="<?php echo url_for('/collections/collections.css?v=6'); ?>">
 <main class="collection-page" data-collection-key="show-<?php echo $id; ?>">
     <header class="page-header">
         <p class="section-label"><a href="<?php echo url_for('/collections/index.php'); ?>">Collections</a></p>
@@ -235,6 +235,8 @@ include(SHARED_PATH . '/header.php');
             <span class="menu-support" aria-live="polite"></span>
         </details>
     <?php } ?>
+
+    <?php collection_render_played_in_window($plan, $id); ?>
 
     <details class="collection-section" data-fold="cull-candidates">
         <summary><h2>Kept, not in this collection <small class="menu-support"><?php echo count($cullCandidates); ?> cull candidates</small></h2></summary>
