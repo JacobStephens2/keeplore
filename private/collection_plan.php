@@ -9,7 +9,6 @@
  * Public interface:
  * - collection_plan_target_modes()
  * - collection_plan_shelves()
- * - collection_plan_table_bands()
  * - collection_plan_dimensions()
  * - collection_plan_view()
  * - collection_parse_buy_links()
@@ -125,24 +124,11 @@ function collection_parse_buy_link_line(string $line): ?array
     return ['label' => $label, 'url' => $url];
 }
 
-/** Five table bands collapsing individual player counts into practical game-night groups. */
-function collection_plan_table_bands(): array
-{
-    return [
-        ['key' => '2p', 'label' => '2 players', 'min' => 2, 'max' => 2],
-        ['key' => '3p', 'label' => '3 players', 'min' => 3, 'max' => 3],
-        ['key' => '4p', 'label' => '4 players', 'min' => 4, 'max' => 4],
-        ['key' => '5-6p', 'label' => '5–6 players', 'min' => 5, 'max' => 6],
-        ['key' => '7p+', 'label' => '7+ players', 'min' => 7, 'max' => null],
-    ];
-}
-
 /** Grouping dimensions supported on a collection page. */
 function collection_plan_dimensions(): array
 {
     return [
         'players' => 'Sweet spot',
-        'band' => 'Table band (2p–7p+)',
         'shelf' => 'Shelf tier',
         'tag' => 'Tag',
         'none' => 'Nothing',
@@ -366,15 +352,40 @@ function collection_plan(array $collection, array $kept_games, array $play_summa
     $playShares = collection_play_shares($play_summary['by_player_count'] ?? [], $maxCount);
     $targets = collection_plan_targets($targetMode, $minPerCount, $slotBudget, $playShares, $maxCount);
 
-    // Count actual sweet-spot appearances in 2..$maxCount (multi-SS games count in each).
+    // Count actual sweet-spot appearances, Front shelf, and casual/main/other roles in 2..$maxCount.
     $actual = [];
+    $frontByCount = [];
+    $casualByCount = [];
+    $mainByCount = [];
+    $otherByCount = [];
     for ($n = 2; $n <= $maxCount; $n++) {
         $actual[$n] = 0;
+        $frontByCount[$n] = 0;
+        $casualByCount[$n] = 0;
+        $mainByCount[$n] = 0;
+        $otherByCount[$n] = 0;
     }
     foreach ($items as $item) {
+        $tagsLower = array_map(fn ($t): string => mb_strtolower(trim((string) $t)), (array) ($item['tags'] ?? []));
+        $hasCasual = in_array('casual', $tagsLower, true);
+        $hasMain = in_array('main', $tagsLower, true);
+        $isFront = ($item['shelf'] ?? '') === 'front';
         foreach (item_sweet_spot_counts($item) as $n) {
-            if ($n >= 2 && $n <= $maxCount) {
-                $actual[$n]++;
+            if ($n < 2 || $n > $maxCount) {
+                continue;
+            }
+            $actual[$n]++;
+            if ($isFront) {
+                $frontByCount[$n]++;
+            }
+            if ($hasCasual) {
+                $casualByCount[$n]++;
+            }
+            if ($hasMain) {
+                $mainByCount[$n]++;
+            }
+            if (!$hasCasual && !$hasMain) {
+                $otherByCount[$n]++;
             }
         }
     }
@@ -398,6 +409,10 @@ function collection_plan(array $collection, array $kept_games, array $play_summa
             'players' => $n,
             'label' => $n . ' players',
             'actual' => $actual[$n],
+            'front' => $frontByCount[$n],
+            'casual' => $casualByCount[$n],
+            'main' => $mainByCount[$n],
+            'other' => $otherByCount[$n],
             'target' => $target,
             'status' => $status,
             'slot_share' => $totalSlots > 0 ? round(100.0 * $actual[$n] / $totalSlots, 1) : 0.0,
@@ -455,8 +470,6 @@ function collection_plan(array $collection, array $kept_games, array $play_summa
         'play_coverage_pct' => $totalKeptPlays > 0 ? round(100.0 * $playsCovered / $totalKeptPlays, 1) : 0.0,
         'plays_per_kept_box' => $keptBoxes > 0 ? round($playsCovered / $keptBoxes, 2) : 0.0,
     ];
-
-    $contextMatrix = collection_context_matrix($items, $play_summary['by_player_count'] ?? []);
 
     $toAcquireText = implode('', array_map(function (array $item): string {
         return '- [ ] ' . collection_item_line($item) . "\n";
@@ -518,7 +531,6 @@ function collection_plan(array $collection, array $kept_games, array $play_summa
         'active_count' => count($items),
         'filtered_count' => count($displayItems),
         'coverage' => $coverage,
-        'context_matrix' => $contextMatrix,
         'play_shares' => $playShares,
         'pareto' => $pareto,
         'to_acquire' => [
@@ -639,77 +651,6 @@ function collection_build_groups(array $items, array $view): array
     return $groups;
 }
 
-/** Internal. Collapse collection items and >=2p play history into the 5 table bands by role. */
-function collection_context_matrix(array $items, array $plays_by_player_count): array
-{
-    $bands = collection_plan_table_bands();
-    $bandPlays = array_fill(0, count($bands), 0);
-    $totalPlays = 0;
-    foreach ($plays_by_player_count as $playerCount => $uses) {
-        $p = (int) $playerCount;
-        $u = max(0, (int) $uses);
-        if ($p < 2 || $u === 0) {
-            continue;
-        }
-        $totalPlays += $u;
-        foreach ($bands as $i => $band) {
-            if ($p >= $band['min'] && ($band['max'] === null || $p <= $band['max'])) {
-                $bandPlays[$i] += $u;
-                break;
-            }
-        }
-    }
-
-    $rows = [];
-    foreach ($bands as $i => $band) {
-        $total = 0;
-        $front = 0;
-        $casual = 0;
-        $main = 0;
-        $other = 0;
-        foreach ($items as $item) {
-            $matches = false;
-            foreach (item_sweet_spot_counts($item) as $n) {
-                if ($n >= $band['min'] && ($band['max'] === null || $n <= $band['max'])) {
-                    $matches = true;
-                    break;
-                }
-            }
-            if (!$matches) {
-                continue;
-            }
-            $total++;
-            if (($item['shelf'] ?? '') === 'front') {
-                $front++;
-            }
-            $tagsLower = array_map(fn ($t): string => mb_strtolower(trim((string) $t)), (array) ($item['tags'] ?? []));
-            $hasCasual = in_array('casual', $tagsLower, true);
-            $hasMain = in_array('main', $tagsLower, true);
-            if ($hasCasual) {
-                $casual++;
-            }
-            if ($hasMain) {
-                $main++;
-            }
-            if (!$hasCasual && !$hasMain) {
-                $other++;
-            }
-        }
-        $rows[] = [
-            'key' => $band['key'],
-            'label' => $band['label'],
-            'total' => $total,
-            'front' => $front,
-            'casual' => $casual,
-            'main' => $main,
-            'other' => $other,
-            'play_count' => $bandPlays[$i],
-            'play_share' => $totalPlays > 0 ? round(100.0 * $bandPlays[$i] / $totalPlays, 1) : 0.0,
-        ];
-    }
-    return $rows;
-}
-
 /** Internal. Split items in title order into groups by one dimension. */
 function collection_split_items(array $items, string $by, array $view, bool $is_sub): array
 {
@@ -730,18 +671,18 @@ function collection_split_items(array $items, string $by, array $view, bool $is_
             $groups[$sort]['items'][] = $item;
         }
     }
-    if (($by === 'players' || $by === 'band') && $view['order'] === 'desc') {
+    if ($by === 'players' && $view['order'] === 'desc') {
         krsort($groups, SORT_NUMERIC);
-    } elseif ($by === 'players' || $by === 'band' || $by === 'shelf') {
+    } elseif ($by === 'players' || $by === 'shelf') {
         ksort($groups, SORT_NUMERIC);
     } else {
         ksort($groups, SORT_STRING);
     }
     $groups = array_values($groups);
-    if ($missing !== [] && $is_sub && $by !== 'players' && $by !== 'band') {
+    if ($missing !== [] && $is_sub && $by !== 'players') {
         array_unshift($groups, ['label' => '', 'items' => $missing]);
     } elseif ($missing !== []) {
-        $label = $is_sub ? '' : (($by === 'players' || $by === 'band') ? 'No sweet spot' : ($by === 'shelf' ? 'Unassigned' : 'Untagged'));
+        $label = $is_sub ? '' : ($by === 'players' ? 'No sweet spot' : ($by === 'shelf' ? 'Unassigned' : 'Untagged'));
         $groups[] = ['label' => $label, 'items' => $missing];
     }
     return $groups;
@@ -754,19 +695,6 @@ function collection_item_keys(array $item, string $by, array $chosen_tags): arra
         $keys = [];
         foreach (item_sweet_spot_counts($item) as $n) {
             $keys[$n] = $n . ($n === 1 ? ' player' : ' players');
-        }
-        return $keys;
-    }
-    if ($by === 'band') {
-        $keys = [];
-        $counts = item_sweet_spot_counts($item);
-        foreach (collection_plan_table_bands() as $i => $band) {
-            foreach ($counts as $n) {
-                if ($n >= $band['min'] && ($band['max'] === null || $n <= $band['max'])) {
-                    $keys[$i] = $band['label'];
-                    break;
-                }
-            }
         }
         return $keys;
     }
