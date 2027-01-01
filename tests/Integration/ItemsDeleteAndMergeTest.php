@@ -27,11 +27,13 @@ final class ItemsDeleteAndMergeTest extends TestCase
         ['item_tags', 'artifact_id'],
         ['item_bgg_ratings', 'artifact_id'],
         ['event_items', 'artifact_id'],
+        ['curated_collection_items', 'artifact_id'],
     ];
 
     private const TABLES = [
         'games', 'uses', 'uses_players', 'responses', 'sweetspots', 'proposal_outcomes',
         'proposal_outcome_players', 'item_tags', 'item_bgg_ratings', 'event_items',
+        'curated_collection_items',
     ];
 
     private ?\mysqli $db = null;
@@ -61,6 +63,7 @@ final class ItemsDeleteAndMergeTest extends TestCase
             . $this->schemaTable('item_bgg_ratings'));
         $this->runSql(file_get_contents(PROJECT_PATH . '/database/migrations/add-item-tags.sql'));
         $this->runSql(file_get_contents(PROJECT_PATH . '/database/migrations/add-events.sql'));
+        $this->runSql(file_get_contents(PROJECT_PATH . '/database/migrations/add-curated-collections.sql'));
 
         // Fixture items 10 (Catan), 11 (Azul) and 12 (Arrival) belong to
         // user 1, item 20 to user 2; the fixture records one Use of item 10.
@@ -81,6 +84,9 @@ final class ItemsDeleteAndMergeTest extends TestCase
             INSERT INTO proposal_outcome_players (proposal_id, player_id) VALUES (1, 100), (2, 101), (4, 200);
             INSERT INTO events (id, user_id, name) VALUES (1, 1, 'Beach week'), (2, 1, 'Game night'), (3, 2, 'Their night');
             INSERT INTO event_items (event_id, artifact_id, note) VALUES
+                (1, 10, 'survivor'), (1, 11, 'loser'), (2, 11, 'loser'), (3, 20, 'theirs');
+            INSERT INTO curated_collections (id, user_id, name) VALUES (1, 1, 'Core'), (2, 1, 'Storage'), (3, 2, 'Theirs');
+            INSERT INTO curated_collection_items (collection_id, artifact_id, note) VALUES
                 (1, 10, 'survivor'), (1, 11, 'loser'), (2, 11, 'loser'), (3, 20, 'theirs');
         ");
         require_once PRIVATE_PATH . '/classes/Items.php';
@@ -163,6 +169,7 @@ final class ItemsDeleteAndMergeTest extends TestCase
         $this->assertSame(['1'], $this->column('SELECT id FROM uses WHERE artifact_id = 10'));
         $this->assertSame(['beach-safe'], $this->column('SELECT tag FROM item_tags WHERE artifact_id = 10'));
         $this->assertSame(['survivor'], $this->column('SELECT note FROM event_items WHERE artifact_id = 10'));
+        $this->assertSame(['survivor'], $this->column('SELECT note FROM curated_collection_items WHERE artifact_id = 10'));
         foreach (self::EXPECTED_ITEM_REFERENCES as [$table, $column]) {
             if ($column !== 'chosen_item_id') {
                 $this->assertSame(['1'], $this->column("SELECT COUNT(*) FROM {$table} WHERE {$column} = 20"), "another owner's {$table}");
@@ -236,6 +243,10 @@ final class ItemsDeleteAndMergeTest extends TestCase
         $this->assertSame(
             ['1 10 survivor', '2 10 loser', '3 20 theirs'],
             $this->column("SELECT CONCAT(event_id, ' ', artifact_id, ' ', note) FROM event_items ORDER BY event_id, artifact_id")
+        );
+        $this->assertSame(
+            ['1 10 survivor', '2 10 loser', '3 20 theirs'],
+            $this->column("SELECT CONCAT(collection_id, ' ', artifact_id, ' ', note) FROM curated_collection_items ORDER BY collection_id, artifact_id")
         );
     }
 

@@ -101,6 +101,7 @@ final class Items
         ['table' => 'item_tags', 'column' => 'artifact_id', 'collides' => true],
         ['table' => 'item_bgg_ratings', 'column' => 'artifact_id', 'collides' => true],
         ['table' => 'event_items', 'column' => 'artifact_id', 'collides' => true],
+        ['table' => 'curated_collection_items', 'column' => 'artifact_id', 'collides' => true],
     ];
 
     private Types $types;

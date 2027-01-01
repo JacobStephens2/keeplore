@@ -1,0 +1,209 @@
+<?php
+
+namespace Tests\Unit;
+
+use PHPUnit\Framework\TestCase;
+
+require_once PRIVATE_PATH . '/collection_plan.php';
+
+final class CollectionPlanTest extends TestCase
+{
+    private const JACOB_2022_2026_PLAYS = [
+        1 => 111, // Must be ignored (unlogged co-players / solo excluded).
+        2 => 132,
+        3 => 69,
+        4 => 97,
+        5 => 42,
+        6 => 34,
+        7 => 10,
+        8 => 12,
+        9 => 10,
+        10 => 3,
+        11 => 1,
+        15 => 1,
+        16 => 1,
+    ];
+
+    public function test_play_shares_ignore_solo_and_roll_above_max_count(): void
+    {
+        $shares = \collection_play_shares(self::JACOB_2022_2026_PLAYS, 10);
+
+        $this->assertSame(412, $shares['total']);
+        $this->assertSame(132, $shares['counts'][2]);
+        $this->assertSame(6, $shares['counts'][10]); // 3 + 1 + 1 + 1 rolled into 10p+.
+        $this->assertEqualsWithDelta(132 / 412, $shares['shares'][2], 0.0001);
+        $this->assertEqualsWithDelta(6 / 412, $shares['shares'][10], 0.0001);
+    }
+
+    public function test_play_shares_handle_empty_history(): void
+    {
+        $shares = \collection_play_shares([1 => 5], 6);
+
+        $this->assertSame(0, $shares['total']);
+        $this->assertSame([2 => 0, 3 => 0, 4 => 0, 5 => 0, 6 => 0], $shares['counts']);
+        $this->assertSame(0.0, $shares['shares'][2]);
+    }
+
+    public function test_flat_min_sets_minimum_floor_for_every_count(): void
+    {
+        $shares = \collection_play_shares(self::JACOB_2022_2026_PLAYS, 12);
+        $targets = \collection_plan_targets('flat_min', 3, 0, $shares, 12);
+
+        $this->assertCount(11, $targets);
+        for ($n = 2; $n <= 12; $n++) {
+            $this->assertSame(3, $targets[$n]);
+        }
+    }
+
+    public function test_proportional_topup_matches_event_2_hamilton_45_slots(): void
+    {
+        // Across 2p..10p+ (max_count = 10) with floor 1 on 45 slots:
+        $shares = \collection_play_shares(self::JACOB_2022_2026_PLAYS, 10);
+        $targets = \collection_plan_targets('proportional_topup', 1, 45, $shares, 10);
+
+        $this->assertSame(
+            [2 => 14, 3 => 7, 4 => 11, 5 => 5, 6 => 4, 7 => 1, 8 => 1, 9 => 1, 10 => 1],
+            $targets
+        );
+        $this->assertSame(45, array_sum($targets));
+    }
+
+    public function test_proportional_topup_lifts_only_short_counts_without_rescaling(): void
+    {
+        $shares = \collection_play_shares(self::JACOB_2022_2026_PLAYS, 10);
+        $targets = \collection_plan_targets('proportional_topup', 3, 45, $shares, 10);
+
+        $this->assertSame(
+            [2 => 14, 3 => 7, 4 => 11, 5 => 5, 6 => 4, 7 => 3, 8 => 3, 9 => 3, 10 => 3],
+            $targets
+        );
+    }
+
+    public function test_proportional_scaled_matches_floor_3_hamilton_75_slots(): void
+    {
+        $shares = \collection_play_shares(self::JACOB_2022_2026_PLAYS, 12);
+        $targets = \collection_plan_targets('proportional_scaled', 3, 75, $shares, 12);
+
+        $this->assertSame(
+            [2 => 20, 3 => 11, 4 => 15, 5 => 6, 6 => 5, 7 => 3, 8 => 3, 9 => 3, 10 => 3, 11 => 3, 12 => 3],
+            $targets
+        );
+        $this->assertSame(75, array_sum($targets));
+    }
+
+    public function test_proportional_targets_fall_back_to_uniform_when_no_plays_exist(): void
+    {
+        $shares = \collection_play_shares([], 5);
+        $targets = \collection_plan_targets('proportional_scaled', 2, 12, $shares, 5);
+
+        $this->assertSame([2 => 3, 3 => 3, 4 => 3, 5 => 3], $targets);
+    }
+
+    public function test_collection_plan_computes_coverage_pareto_acquire_and_cull_diff(): void
+    {
+        $chess = [
+            'id' => 1, 'Title' => 'Chess', 'MnP' => 2, 'MxP' => 2, 'SS' => '02',
+            'Age' => 6, 'MnT' => 10, 'MxT' => 40, 'is_kept' => true,
+            'is_in_secondary_collection' => false, 'to_get_rid_of' => false,
+            'last_use' => '2026-12-25', 'tags' => ['main'], 'note' => '2p anchor',
+        ];
+        $agricola = [
+            'id' => 2, 'Title' => 'Agricola', 'MnP' => 1, 'MxP' => 5, 'SS' => '03,04',
+            'Age' => 12, 'MnT' => 30, 'MxT' => 150, 'is_kept' => true,
+            'is_in_secondary_collection' => true, 'to_get_rid_of' => false,
+            'last_use' => '2026-09-26', 'tags' => ['main'], 'note' => '',
+        ];
+        $wishlist = [
+            'id' => 3, 'Title' => 'Blood Bound', 'MnP' => 6, 'MxP' => 12, 'SS' => '08,10,12',
+            'Age' => 12, 'MnT' => 30, 'MxT' => 30, 'is_kept' => false,
+            'is_in_secondary_collection' => false, 'to_get_rid_of' => false,
+            'last_use' => null, 'tags' => [], 'note' => 'proposal',
+        ];
+        $extraKept = [
+            'id' => 4, 'Title' => 'Azul', 'MnP' => 2, 'MxP' => 4, 'SS' => '02',
+            'Age' => 8, 'MnT' => 30, 'MxT' => 45, 'is_kept' => true,
+            'is_in_secondary_collection' => false, 'to_get_rid_of' => false,
+            'last_use' => '2026-01-10', 'tags' => ['casual'], 'note' => '',
+        ];
+        $extraKeptOld = [
+            'id' => 5, 'Title' => 'Old Box', 'MnP' => 2, 'MxP' => 4, 'SS' => '04',
+            'Age' => 10, 'MnT' => 60, 'MxT' => 60, 'is_kept' => true,
+            'is_in_secondary_collection' => false, 'to_get_rid_of' => false,
+            'last_use' => '2020-01-01', 'tags' => [], 'note' => '',
+        ];
+
+        $collection = [
+            'name' => 'Core',
+            'items' => [$chess, $agricola, $wishlist],
+            'is_live_kept' => false,
+            'target_mode' => 'flat_min',
+            'min_per_count' => 1,
+            'slot_budget' => 0,
+            'max_count' => 4,
+        ];
+        $keptGames = [$chess, $agricola, $extraKept, $extraKeptOld];
+        $playSummary = [
+            'by_player_count' => [2 => 10, 3 => 5, 4 => 5],
+            'by_item' => [1 => 6, 2 => 4, 4 => 2, 5 => 0],
+        ];
+
+        $plan = \collection_plan($collection, $keptGames, $playSummary, ['order' => 'desc']);
+
+        // Pareto counts only kept items in coverage numerator/denominator.
+        $this->assertSame(3, $plan['pareto']['total_boxes']);
+        $this->assertSame(2, $plan['pareto']['kept_boxes']);
+        $this->assertSame(1, $plan['pareto']['to_acquire_boxes']);
+        $this->assertSame(1, $plan['pareto']['secondary_boxes']);
+        $this->assertSame(3, $plan['pareto']['total_slots']); // 2p:1, 3p:1, 4p:1 (Blood Bound > max_count=4)
+        $this->assertSame(10, $plan['pareto']['plays_covered']);
+        $this->assertSame(12, $plan['pareto']['total_kept_plays']);
+        $this->assertEqualsWithDelta(83.3, $plan['pareto']['play_coverage_pct'], 0.1);
+        $this->assertEqualsWithDelta(5.0, $plan['pareto']['plays_per_kept_box'], 0.01);
+
+        // Acquisition list holds only unkept items.
+        $this->assertSame(['Blood Bound'], array_column($plan['to_acquire']['items'], 'Title'));
+        $this->assertStringContainsString('- [ ] Blood Bound', $plan['to_acquire']['text']);
+
+        // Cull candidates exclude items already in collection and sort by plays desc.
+        $this->assertSame(['Azul', 'Old Box'], array_column($plan['cull_candidates'], 'Title'));
+
+        // Order desc puts 12p/10p/8p before 4p/3p/2p.
+        $labels = array_column($plan['groups'], 'label');
+        $this->assertSame('12 players', $labels[0]);
+        $this->assertSame('2 players', $labels[count($labels) - 1]);
+        $this->assertStringContainsString('# 12 players', $plan['text']);
+    }
+
+    public function test_live_kept_collection_has_no_cull_candidates(): void
+    {
+        $game = [
+            'id' => 1, 'Title' => 'Chess', 'MnP' => 2, 'MxP' => 2, 'SS' => '02',
+            'Age' => 6, 'MnT' => 10, 'MxT' => 40, 'is_kept' => true,
+            'is_in_secondary_collection' => false, 'to_get_rid_of' => false,
+            'last_use' => '2026-12-25', 'tags' => [], 'note' => '',
+        ];
+        $plan = \collection_plan(
+            ['name' => 'My Kept Collection', 'items' => [$game], 'is_live_kept' => true],
+            [$game],
+            ['by_player_count' => [], 'by_item' => []]
+        );
+
+        $this->assertSame([], $plan['cull_candidates']);
+    }
+
+    public function test_view_normalizes_invalid_dates_and_auto_subgroups_by_tag(): void
+    {
+        $view = \collection_plan_view([
+            'by' => 'players',
+            'then' => 'none',
+            'tags' => 'Casual, Main, casual',
+            'play_since' => '2026-02-30',
+            'order' => 'sideways',
+        ]);
+
+        $this->assertSame('tag', $view['then']);
+        $this->assertSame('casual, main', $view['tags']);
+        $this->assertSame('', $view['play_since']);
+        $this->assertSame('asc', $view['order']);
+    }
+}
