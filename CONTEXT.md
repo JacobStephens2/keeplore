@@ -206,3 +206,10 @@ How many identical uses one Record Use submit saves, from 1 to 20, such as two r
 **Games in each group**:
 The number of planned games an event should keep in every group its grouping makes, such as 2 in each of "6 players · casual" and "6 players · main". It can hold for only some of the chosen tags, such as casual and main but not kids. Games the plan can leave home and still meet it are spare, marked "Can stay home"; a group with fewer games than the number is short and needs all of them.
 _Avoid_: Minimum age (an item's own recommended floor).
+
+**Curated collection**:
+A saved list of items (UI label: Collection) for viewing, benchmarking, and culling an owner's game shelf, distinct from **Kept**, **Secondary collection**, and **Event**. Items may be kept or not kept (acquisition proposals), and each entry can carry a short note. The live **My Kept Collection** view uses the same coverage and play-share lens directly on the owner's kept game items.
+_Avoid_: Legacy survey tables (`collections` / `collectiontitles`).
+
+**Collection target**:
+A curated collection's minimum floor per sweet-spot player count (`2..max_count`) — never a maximum cap: **flat minimum** (`≥N` everywhere), **play-proportional with unscaled top-up** (floor-1 Hamilton apportionment of a slot budget against multiplayer `≥2`-participant uses, then lifting counts below `N` to `N` without rescaling the rest), or **play-proportional scaled to floor** (iterative floor-`N` Hamilton apportionment).
