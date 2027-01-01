@@ -44,75 +44,29 @@ function collection_render_metrics(array $pareto, string $playSince): void
     <?php
 }
 
-function collection_render_context_matrix(array $plan): void
-{
-    $matrix = $plan['context_matrix'] ?? [];
-    if ($matrix === []) {
-        return;
-    }
-    $hasShelves = !empty($plan['pareto']['has_shelves']);
-    $maxPlayShare = max(1.0, ...array_column($matrix, 'play_share'));
-    ?>
-    <details class="collection-section" data-fold="context-matrix" open>
-        <summary><h2>Play-context matrix (2p&ndash;7p+)</h2></summary>
-        <p class="menu-support">
-            Collapses individual counts into 5 table bands by role contrast (<code>casual</code> vs <code>main</code> tags) to reduce choice-set complexity when picking a game.
-        </p>
-        <div class="collection-balance-wrap">
-            <table class="collection-balance">
-                <thead>
-                    <tr>
-                        <th>Band</th>
-                        <th class="num">Boxes</th>
-                        <?php if ($hasShelves) { ?><th class="num">Front</th><?php } ?>
-                        <th class="num">Casual</th>
-                        <th class="num">Main</th>
-                        <th class="num">Other</th>
-                        <th class="num">Your plays</th>
-                        <th class="collection-bar-cell">Play share</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <?php foreach ($matrix as $row) { ?>
-                        <tr>
-                            <td><?php echo h($row['label']); ?></td>
-                            <td class="num"><?php echo $row['total']; ?></td>
-                            <?php if ($hasShelves) { ?><td class="num"><?php echo $row['front']; ?></td><?php } ?>
-                            <td class="num"><?php echo $row['casual']; ?></td>
-                            <td class="num"><?php echo $row['main']; ?></td>
-                            <td class="num"><?php echo $row['other']; ?></td>
-                            <td class="num"><?php echo $row['play_count']; ?> (<?php echo number_format($row['play_share'], 1); ?>%)</td>
-                            <td class="collection-bar-cell">
-                                <?php $barWidth = $maxPlayShare > 0 ? round(100 * $row['play_share'] / $maxPlayShare, 1) : 0; ?>
-                                <div class="collection-bar" style="width:<?php echo $barWidth; ?>%"></div>
-                            </td>
-                        </tr>
-                    <?php } ?>
-                </tbody>
-            </table>
-        </div>
-    </details>
-    <?php
-}
-
 function collection_render_balance_table(array $plan): void
 {
     $coverage = $plan['coverage'];
     $hasTargets = $plan['view']['target_mode'] !== 'none';
+    $hasShelves = !empty($plan['pareto']['has_shelves']);
     $maxPlayShare = max(1.0, ...array_column($coverage, 'play_share'));
     ?>
     <section class="collection-section" aria-label="Sweet-spot balance">
         <h2>Sweet-spot balance</h2>
         <p class="menu-support">
             <strong><?php echo h($plan['target_label']); ?></strong>.
-            Targets are minimum floors, never maximum caps. Play shares count multiplayer uses (&ge;2 recorded participants: <?php echo number_format($plan['play_shares']['total']); ?> total).
+            Targets are minimum floors, never maximum caps. <code>Casual</code> / <code>Main</code> / <code>Other</code> reflect item tags at each individual player count. Play shares count multiplayer uses (&ge;2 recorded participants: <?php echo number_format($plan['play_shares']['total']); ?> total).
         </p>
         <div class="collection-balance-wrap">
             <table class="collection-balance">
                 <thead>
                     <tr>
                         <th>Count</th>
-                        <th class="num">In collection</th>
+                        <th class="num">Total</th>
+                        <?php if ($hasShelves) { ?><th class="num">Front</th><?php } ?>
+                        <th class="num">Casual</th>
+                        <th class="num">Main</th>
+                        <th class="num">Other</th>
                         <?php if ($hasTargets) { ?><th class="num">Target</th><th>Status</th><?php } ?>
                         <th class="num">Slot %</th>
                         <th class="num">Your plays</th>
@@ -124,6 +78,10 @@ function collection_render_balance_table(array $plan): void
                         <tr>
                             <td><?php echo h($row['label']); ?></td>
                             <td class="num"><?php echo $row['actual']; ?></td>
+                            <?php if ($hasShelves) { ?><td class="num"><?php echo $row['front']; ?></td><?php } ?>
+                            <td class="num"><?php echo $row['casual']; ?></td>
+                            <td class="num"><?php echo $row['main']; ?></td>
+                            <td class="num"><?php echo $row['other']; ?></td>
                             <?php if ($hasTargets) { ?>
                                 <td class="num"><?php echo $row['target'] ?? '&mdash;'; ?></td>
                                 <td class="collection-status-<?php echo h($row['status']); ?>">

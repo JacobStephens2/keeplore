@@ -75,7 +75,6 @@ include(SHARED_PATH . '/header.php');
 
     <?php collection_render_metrics($plan['pareto'], $view['play_since']); ?>
     <?php collection_render_balance_table($plan); ?>
-    <?php collection_render_context_matrix($plan); ?>
 
     <section class="collection-section" aria-label="Save snapshot">
         <form class="collection-snapshot-form" method="post" action="<?php echo url_for('/collections/index.php'); ?>">

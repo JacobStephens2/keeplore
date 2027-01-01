@@ -209,7 +209,7 @@ final class CollectionPlanTest extends TestCase
         $this->assertSame('asc', $view['order']);
     }
 
-    public function test_context_matrix_and_band_grouping_collapse_player_counts_and_track_roles(): void
+    public function test_coverage_tracks_per_count_roles_and_front_shelf_without_banding(): void
     {
         $items = [
             [
@@ -225,7 +225,7 @@ final class CollectionPlanTest extends TestCase
                 'last_use' => '2026-10-03', 'tags' => ['casual'], 'shelf' => 'front', 'note' => '',
             ],
             [
-                'id' => 3, 'Title' => 'Clocktower', 'MnP' => 7, 'MxP' => 15, 'SS' => '09,10,11,12',
+                'id' => 3, 'Title' => 'Clocktower', 'MnP' => 7, 'MxP' => 15, 'SS' => '09,10',
                 'Age' => 14, 'MnT' => 60, 'MxT' => 120, 'is_kept' => true,
                 'is_in_secondary_collection' => true, 'to_get_rid_of' => false,
                 'last_use' => '2026-08-29', 'tags' => ['main'], 'shelf' => 'bench', 'note' => '',
@@ -239,29 +239,35 @@ final class CollectionPlanTest extends TestCase
         ];
         $plays = ['by_player_count' => [1 => 9, 2 => 5, 5 => 2, 6 => 1, 9 => 2], 'by_item' => [1 => 5, 2 => 3, 3 => 2, 4 => 1]];
 
-        $plan = \collection_plan(['name' => 'Matrix', 'items' => $items], $items, $plays, ['by' => 'band', 'shelf' => 'front']);
-        $matrix = array_column($plan['context_matrix'], null, 'key');
+        // A stale remembered 'by' => 'band' falls back safely to 'players'.
+        $plan = \collection_plan(['name' => 'PerCount', 'items' => $items, 'max_count' => 10], $items, $plays, ['by' => 'band', 'shelf' => 'front']);
+        $this->assertSame('players', $plan['view']['by']);
+        $this->assertArrayNotHasKey('context_matrix', $plan);
 
-        $this->assertSame(['2p', '3p', '4p', '5-6p', '7p+'], array_keys($matrix));
-        // Unique boxes per band: Hot Streak (05,06) counts ONCE in 5-6p; Clocktower (09,10,11,12) counts ONCE in 7p+.
-        $this->assertSame(1, $matrix['2p']['total']);
-        $this->assertSame(1, $matrix['2p']['main']);
-        $this->assertSame(50.0, $matrix['2p']['play_share']);
-        $this->assertSame(1, $matrix['5-6p']['total']);
-        $this->assertSame(1, $matrix['5-6p']['casual']);
-        $this->assertSame(30.0, $matrix['5-6p']['play_share']);
-        $this->assertSame(1, $matrix['7p+']['total']);
-        $this->assertSame(0, $matrix['7p+']['front']);
-        $this->assertSame(20.0, $matrix['7p+']['play_share']);
+        $byCount = array_column($plan['coverage'], null, 'players');
+        $this->assertSame([2, 3, 4, 5, 6, 7, 8, 9, 10], array_keys($byCount));
+        $this->assertSame(1, $byCount[2]['actual']);
+        $this->assertSame(1, $byCount[2]['main']);
+        $this->assertSame(1, $byCount[2]['front']);
+        $this->assertSame(1, $byCount[5]['actual']);
+        $this->assertSame(1, $byCount[5]['casual']);
+        $this->assertSame(20.0, $byCount[5]['play_share']);
+        $this->assertSame(1, $byCount[6]['actual']);
+        $this->assertSame(1, $byCount[6]['casual']);
+        $this->assertSame(10.0, $byCount[6]['play_share']);
+        $this->assertSame(1, $byCount[9]['actual']);
+        $this->assertSame(0, $byCount[9]['front']);
+        $this->assertSame(20.0, $byCount[9]['play_share']);
+        $this->assertSame(1, $byCount[10]['actual']);
 
-        // Shelf filter narrows groups/filtered_count/text while preserving full-collection pareto & matrix.
+        // Shelf filter narrows groups/filtered_count/text while preserving full-collection pareto & coverage.
         $this->assertSame(4, $plan['pareto']['total_boxes']);
         $this->assertSame(2, $plan['pareto']['front_boxes']);
         $this->assertSame(1, $plan['pareto']['bench_boxes']);
         $this->assertSame(1, $plan['pareto']['exception_boxes']);
         $this->assertTrue($plan['pareto']['has_shelves']);
         $this->assertSame(2, $plan['filtered_count']);
-        $this->assertSame(['2 players', '5–6 players'], array_column($plan['groups'], 'label'));
+        $this->assertSame(['2 players', '5 players', '6 players'], array_column($plan['groups'], 'label'));
         $this->assertStringContainsString('Front shelf', $plan['text']);
         $this->assertStringNotContainsString('Clocktower', $plan['text']);
     }

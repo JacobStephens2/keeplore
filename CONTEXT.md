@@ -208,11 +208,11 @@ The number of planned games an event should keep in every group its grouping mak
 _Avoid_: Minimum age (an item's own recommended floor).
 
 **Curated collection**:
-A saved list of items (UI label: Collection) for viewing, benchmarking, and culling an owner's game shelf, distinct from **Kept**, **Secondary collection**, and **Event**. Items may be kept or not kept (acquisition proposals), and each entry can carry an optional shelf tier (`front`, `bench`, `exception`, or `occasion`) and a short note. The Curated collection page prepares the owner's saved or live view across sweet-spot counts and five table bands (`2p`, `3p`, `4p`, `5–6p`, `7p+`), compares it with Kept games, and returns the settings to remember. **My Kept Collection** uses the same games for its list and its play coverage comparison.
+A saved list of items (UI label: Collection) for viewing, benchmarking, and culling an owner's game shelf, distinct from **Kept**, **Secondary collection**, and **Event**. Items may be kept or not kept (acquisition proposals), and each entry can carry an optional shelf tier (`front`, `bench`, `exception`, or `occasion`) and a short note. The Curated collection page prepares the owner's saved or live view per individual sweet-spot count (with role contrast and shelf tiers), compares it with Kept games, and returns the settings to remember. **My Kept Collection** uses the same games for its list and its play coverage comparison.
 _Avoid_: Legacy survey tables (`collections` / `collectiontitles`).
 
 **Occasion-buy**:
-A conditional buy (`shelf = 'occasion'`) attached to a curated collection with an optional reason note and `http(s)` buy links (`Label | https://...`, one per line), to revisit before a specific gathering or event. Kept separate from active shelf counts, sweet-spot targets, and the play-context matrix.
+A conditional buy (`shelf = 'occasion'`) attached to a curated collection with an optional reason note and `http(s)` buy links (`Label | https://...`, one per line), to revisit before a specific gathering or event. Kept separate from active shelf counts and sweet-spot targets.
 
 **Collection target**:
 A curated collection's minimum floor per sweet-spot player count (`2..max_count`) — never a maximum cap: **flat minimum** (`≥N` everywhere), **play-proportional with unscaled top-up** (floor-1 Hamilton apportionment of a slot budget against multiplayer `≥2`-participant uses, then lifting counts below `N` to `N` without rescaling the rest), or **play-proportional scaled to floor** (iterative floor-`N` Hamilton apportionment).

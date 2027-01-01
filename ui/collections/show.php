@@ -37,7 +37,6 @@ include(SHARED_PATH . '/header.php');
 
     <?php collection_render_metrics($plan['pareto'], $view['play_since']); ?>
     <?php collection_render_balance_table($plan); ?>
-    <?php collection_render_context_matrix($plan); ?>
 
     <?php if ($toAcquire['items']) { ?>
         <details class="collection-text" id="collection-acquire" data-fold="acquire" open>
