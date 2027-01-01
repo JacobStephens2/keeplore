@@ -18,12 +18,14 @@ $view = $plan['view'];
 $byShelf = $view['by'] === 'shelf' || $view['then'] === 'shelf';
 $shelves = collection_plan_shelves();
 $toAcquire = $plan['to_acquire'];
+$occasionBuys = $plan['occasion_buys'];
+$activeItems = array_values(array_filter($collection['items'], fn (array $item): bool => ($item['shelf'] ?? '') !== 'occasion'));
 $cullCandidates = $plan['cull_candidates'];
 
 $page_title = $collection['name'];
 include(SHARED_PATH . '/header.php');
 ?>
-<link rel="stylesheet" href="<?php echo url_for('/collections/collections.css?v=2'); ?>">
+<link rel="stylesheet" href="<?php echo url_for('/collections/collections.css?v=3'); ?>">
 <main class="collection-page" data-collection-key="show-<?php echo $id; ?>">
     <header class="page-header">
         <p class="section-label"><a href="<?php echo url_for('/collections/index.php'); ?>">Collections</a></p>
@@ -56,6 +58,102 @@ include(SHARED_PATH . '/header.php');
         </details>
     <?php } ?>
 
+    <details class="collection-section" id="collection-occasion-buys" data-fold="occasion-buys" <?php echo $occasionBuys['items'] ? 'open' : ''; ?>>
+        <summary><h2>Occasion-buys <small class="menu-support"><?php echo count($occasionBuys['items']); ?> saved</small></h2></summary>
+        <p class="menu-support">Conditional buys to revisit before a specific occasion. Excluded from your active game count and sweet-spot targets.</p>
+        <?php if ($occasionBuys['items']) { ?>
+            <ul class="collection-occasion-list">
+                <?php foreach ($occasionBuys['items'] as $item) { ?>
+                    <li class="collection-occasion-card">
+                        <div class="collection-occasion-head">
+                            <a href="<?php echo url_for('/artifacts/edit.php?id=' . $item['id']); ?>" target="_blank" rel="noopener"><strong><?php echo h($item['Title']); ?></strong></a><?php
+                            $metaParts = [];
+                            $best = item_best_counts_label($item);
+                            if ($best !== '') {
+                                $metaParts[] = 'best ' . $best;
+                            }
+                            $time = item_play_time($item);
+                            if ($time !== '') {
+                                $metaParts[] = $time;
+                            }
+                            echo $metaParts ? ', ' . h(implode(', ', $metaParts)) : '';
+                            ?>
+                            <?php if (empty($item['is_kept'])) { ?><span class="collection-badge">Not kept</span><?php } ?>
+                        </div>
+                        <?php if ($item['note'] !== '') { ?>
+                            <p class="collection-occasion-note"><?php echo h($item['note']); ?></p>
+                        <?php } ?>
+                        <?php if (!empty($item['links'])) { ?>
+                            <ul class="collection-occasion-links">
+                                <?php foreach ($item['links'] as $link) { ?>
+                                    <li><a href="<?php echo h($link['url']); ?>" target="_blank" rel="noopener noreferrer"><?php echo h($link['label']); ?> &nearr;</a></li>
+                                <?php } ?>
+                            </ul>
+                        <?php } ?>
+                        <details class="collection-occasion-edit">
+                            <summary>Edit or move</summary>
+                            <form class="collection-form collection-keep-scroll" method="post" action="<?php echo url_for('/collections/item.php'); ?>">
+                                <?php echo csrf_input(); ?>
+                                <input type="hidden" name="collection_id" value="<?php echo $id; ?>">
+                                <input type="hidden" name="item_id" value="<?php echo $item['id']; ?>">
+                                <input type="hidden" name="return_anchor" value="collection-occasion-buys">
+                                <label>Occasion / reason
+                                    <input type="text" name="note" maxlength="255" placeholder="e.g. Before a 7–11p gathering" value="<?php echo h($item['note']); ?>">
+                                </label>
+                                <label>Buy links <span class="menu-support">(one per line: Label | https://...)</span>
+                                    <textarea name="buy_links" rows="3" maxlength="2000" placeholder="BGG Market ($60) | https://..."><?php echo h($item['buy_links']); ?></textarea>
+                                </label>
+                                <div class="collection-actions">
+                                    <button type="submit" name="action" value="update">Save</button>
+                                    <button type="submit" name="action" value="promote_front" class="collection-remove">Move to Front shelf</button>
+                                    <button type="submit" name="action" value="remove" class="collection-remove" aria-label="Remove <?php echo h($item['Title']); ?> from occasion-buys">Remove</button>
+                                </div>
+                            </form>
+                        </details>
+                    </li>
+                <?php } ?>
+            </ul>
+            <details class="collection-text">
+                <summary>Plain-text occasion-buy list</summary>
+                <textarea id="collection-occasion-text" rows="<?php echo min(10, count($occasionBuys['items']) * 3 + 1); ?>" readonly><?php echo h($occasionBuys['text']); ?></textarea>
+                <button type="button" class="collection-copy" data-copy="collection-occasion-text">Copy occasion-buy list</button>
+                <span class="menu-support" aria-live="polite"></span>
+            </details>
+        <?php } ?>
+
+        <?php if ($toAdd) { ?>
+            <details class="collection-occasion-add" <?php echo $occasionBuys['items'] ? '' : 'open'; ?>>
+                <summary>Add occasion-buy</summary>
+                <form class="collection-form collection-occasion-form collection-keep-scroll" method="post" action="<?php echo url_for('/collections/item.php'); ?>">
+                    <?php echo csrf_input(); ?>
+                    <input type="hidden" name="collection_id" value="<?php echo $id; ?>">
+                    <input type="hidden" name="action" value="add_occasion">
+                    <label for="occasion-filter">Find item</label>
+                    <input type="search" id="occasion-filter" class="collection-occasion-filter" placeholder="Search your items" autocomplete="off">
+                    <div class="collection-occasion-filters">
+                        <label class="collection-choice"><input type="checkbox" class="collection-occasion-games-only" checked> Games only</label>
+                        <label class="collection-choice"><input type="checkbox" class="collection-occasion-unkept-only" checked> Not kept only</label>
+                    </div>
+                    <label for="occasion-item-id">Item</label>
+                    <select id="occasion-item-id" name="item_id" required>
+                        <?php foreach ($toAdd as $candidate) { ?>
+                            <option value="<?php echo $candidate['id']; ?>" data-game="<?php echo $candidate['is_game'] ? '1' : '0'; ?>" data-kept="<?php echo $candidate['is_kept'] ? '1' : '0'; ?>" data-title="<?php echo h(mb_strtolower($candidate['Title'])); ?>">
+                                <?php echo h($candidate['Title']); ?><?php echo !$candidate['is_kept'] ? ' [Not kept]' : ''; ?><?php echo $candidate['facts'] !== '' ? ' — ' . h($candidate['facts']) : ''; ?>
+                            </option>
+                        <?php } ?>
+                    </select>
+                    <label for="occasion-note">Occasion / reason</label>
+                    <input type="text" id="occasion-note" name="note" maxlength="255" placeholder="e.g. Before a 7–11p party">
+                    <label for="occasion-links">Buy links <span class="menu-support">(optional, one per line: Label | https://...)</span></label>
+                    <textarea id="occasion-links" name="buy_links" rows="3" maxlength="2000" placeholder="BGG Market ($60) | https://..."></textarea>
+                    <div class="collection-actions">
+                        <button type="submit">Save occasion-buy</button>
+                    </div>
+                </form>
+            </details>
+        <?php } ?>
+    </details>
+
     <details class="collection-add" data-fold="add-games" <?php echo $collection['items'] ? '' : 'open data-fold-keep-open'; ?>>
         <summary>Add games from Keeplore</summary>
         <p class="menu-support">Both kept and not-kept items appear here so acquisition proposals can live alongside owned games.</p>
@@ -86,9 +184,9 @@ include(SHARED_PATH . '/header.php');
         <?php } ?>
     </details>
 
-    <?php if ($collection['items']) { ?>
+    <?php if ($activeItems) { ?>
         <details class="collection-section" data-fold="items" open>
-            <summary><h2>Games in collection <small class="menu-support"><?php echo $view['shelf'] !== '' ? ($plan['filtered_count'] . ' of ' . count($collection['items'])) : count($collection['items']); ?></small></h2></summary>
+            <summary><h2>Games in collection <small class="menu-support"><?php echo $view['shelf'] !== '' ? ($plan['filtered_count'] . ' of ' . count($activeItems)) : count($activeItems); ?></small></h2></summary>
             <form class="collection-controls" method="get" action="<?php echo url_for('/collections/show.php'); ?>">
                 <input type="hidden" name="id" value="<?php echo $id; ?>">
                 <label>Group by
@@ -185,11 +283,11 @@ include(SHARED_PATH . '/header.php');
         <?php } ?>
     </details>
 
-    <?php if ($collection['items']) { ?>
+    <?php if ($activeItems) { ?>
         <details class="collection-section collection-manage" data-fold="notes">
             <summary><h2>Manage shelf &amp; notes</h2></summary>
-            <p class="menu-support">Assign a shelf tier (Front shelf, Bench, or Exception) and a short rationale per game.</p>
-            <?php foreach ($collection['items'] as $item) { ?>
+            <p class="menu-support">Assign a shelf tier (Front shelf, Bench, Exception, or Occasion-buy) and a short rationale per game.</p>
+            <?php foreach ($activeItems as $item) { ?>
                 <form class="collection-item-row collection-keep-scroll" method="post" action="<?php echo url_for('/collections/item.php'); ?>">
                     <?php echo csrf_input(); ?>
                     <input type="hidden" name="collection_id" value="<?php echo $id; ?>">
@@ -212,5 +310,5 @@ include(SHARED_PATH . '/header.php');
         </details>
     <?php } ?>
 </main>
-<script type="module" src="<?php echo url_for('/collections/collections.js?v=1'); ?>"></script>
+<script type="module" src="<?php echo url_for('/collections/collections.js?v=2'); ?>"></script>
 <?php include(SHARED_PATH . '/footer.php'); ?>

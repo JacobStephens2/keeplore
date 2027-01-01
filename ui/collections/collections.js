@@ -3,6 +3,7 @@
 // scroll position across inline item removals.
 
 bindAddFilter();
+bindOccasionFilter();
 bindCopy();
 rememberFolds();
 keepScroll();
@@ -54,6 +55,73 @@ function bindAddFilter() {
     });
     list.addEventListener('change', updateSubmit);
     updateSubmit();
+  });
+}
+
+function bindOccasionFilter() {
+  document.querySelectorAll('.collection-occasion-form').forEach((form) => {
+    const filter = form.querySelector('.collection-occasion-filter');
+    const gamesOnly = form.querySelector('.collection-occasion-games-only');
+    const unkeptOnly = form.querySelector('.collection-occasion-unkept-only');
+    const select = form.querySelector('select[name="item_id"]');
+    if (!filter || !select) {
+      return;
+    }
+    const allOptions = [...select.options].map((opt) => ({
+      value: opt.value,
+      text: opt.textContent,
+      title: opt.dataset.title || '',
+      isGame: opt.dataset.game === '1',
+      isKept: opt.dataset.kept === '1',
+    }));
+
+    function applyFilter() {
+      const needle = filter.value.trim().toLowerCase();
+      const prev = select.value;
+      const matches = allOptions.filter((opt) =>
+        (needle === '' || opt.title.includes(needle))
+        && (!gamesOnly || !gamesOnly.checked || opt.isGame)
+        && (!unkeptOnly || !unkeptOnly.checked || !opt.isKept)
+      );
+      select.textContent = '';
+      if (matches.length === 0) {
+        const empty = document.createElement('option');
+        empty.value = '';
+        empty.textContent = 'No matching items';
+        empty.disabled = true;
+        empty.selected = true;
+        select.appendChild(empty);
+        return;
+      }
+      let keepPrev = false;
+      matches.forEach((opt) => {
+        const el = document.createElement('option');
+        el.value = opt.value;
+        el.textContent = opt.text;
+        if (opt.value === prev) {
+          el.selected = true;
+          keepPrev = true;
+        }
+        select.appendChild(el);
+      });
+      if (!keepPrev) {
+        select.options[0].selected = true;
+      }
+    }
+
+    filter.addEventListener('input', applyFilter);
+    filter.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+      }
+    });
+    if (gamesOnly) {
+      gamesOnly.addEventListener('change', applyFilter);
+    }
+    if (unkeptOnly) {
+      unkeptOnly.addEventListener('change', applyFilter);
+    }
+    applyFilter();
   });
 }
 

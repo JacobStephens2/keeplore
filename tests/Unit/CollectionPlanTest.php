@@ -283,4 +283,61 @@ final class CollectionPlanTest extends TestCase
 
         $this->assertSame(['Front shelf', 'Bench', 'Exception', 'Unassigned'], array_column($plan['groups'], 'label'));
     }
+
+    public function test_buy_links_parse_and_validate_http_urls_only(): void
+    {
+        $raw = "BGG Market ($60) | https://boardgamegeek.com/market/product/4142660\n\nhttps://www.kickstarter.com/projects/maydaygames/wolf-street\n";
+        $normalized = \collection_validate_buy_links($raw);
+        $parsed = \collection_parse_buy_links($normalized);
+
+        $this->assertCount(2, $parsed);
+        $this->assertSame('BGG Market ($60)', $parsed[0]['label']);
+        $this->assertSame('https://boardgamegeek.com/market/product/4142660', $parsed[0]['url']);
+        $this->assertSame('www.kickstarter.com/projects/maydaygames/wolf-street', $parsed[1]['label']);
+        $this->assertSame('https://www.kickstarter.com/projects/maydaygames/wolf-street', $parsed[1]['url']);
+
+        foreach (['javascript:alert(1)', 'not a url', 'Label | ftp://example.com/file'] as $bad) {
+            try {
+                \collection_validate_buy_links($bad);
+                $this->fail('Accepted invalid buy link: ' . $bad);
+            } catch (\InvalidArgumentException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+    }
+
+    public function test_occasion_buys_are_excluded_from_active_counts_targets_and_matrix(): void
+    {
+        $active = [
+            'id' => 1, 'Title' => 'Chess', 'MnP' => 2, 'MxP' => 2, 'SS' => '02',
+            'Age' => 6, 'MnT' => 10, 'MxT' => 40, 'is_kept' => true,
+            'is_in_secondary_collection' => false, 'to_get_rid_of' => false,
+            'last_use' => '2026-12-25', 'tags' => ['main'], 'shelf' => 'front', 'note' => '', 'buy_links' => '',
+        ];
+        $occasion = [
+            'id' => 2, 'Title' => 'Panic on Wall Street', 'MnP' => 5, 'MxP' => 11, 'SS' => '07,08,09,10,11',
+            'Age' => 10, 'MnT' => 30, 'MxT' => 45, 'is_kept' => false,
+            'is_in_secondary_collection' => false, 'to_get_rid_of' => false,
+            'last_use' => null, 'tags' => ['main'], 'shelf' => 'occasion', 'note' => 'Before 7-11p',
+            'buy_links' => 'BGG Market | https://boardgamegeek.com/market/product/4142660',
+        ];
+        $plan = \collection_plan(
+            ['name' => 'Core', 'items' => [$active, $occasion], 'target_mode' => 'flat_min', 'min_per_count' => 1, 'max_count' => 10],
+            [$active],
+            ['by_player_count' => [2 => 5], 'by_item' => [1 => 5]]
+        );
+
+        $this->assertSame(1, $plan['active_count']);
+        $this->assertSame(1, $plan['pareto']['total_boxes']);
+        $this->assertSame(1, $plan['pareto']['kept_boxes']);
+        $this->assertSame(0, $plan['pareto']['to_acquire_boxes']);
+        $this->assertSame(1, $plan['pareto']['occasion_boxes']);
+        $this->assertSame(1, $plan['pareto']['total_slots']); // only Chess (2p)
+        $this->assertSame([], $plan['to_acquire']['items']);
+        $this->assertSame([2], array_column($plan['occasion_buys']['items'], 'id'));
+        $this->assertSame('BGG Market', $plan['occasion_buys']['items'][0]['links'][0]['label']);
+        $this->assertStringContainsString('Panic on Wall Street', $plan['occasion_buys']['text']);
+        $this->assertStringContainsString('https://boardgamegeek.com/market/product/4142660', $plan['occasion_buys']['text']);
+        $this->assertStringNotContainsString('Panic on Wall Street', $plan['text']);
+    }
 }

@@ -87,3 +87,12 @@
 .collection-diff-table th.num, .collection-diff-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .collection-snapshot-form { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; margin: 1rem 0 0; }
 .collection-snapshot-form input[type="text"] { min-width: 220px; }
+
+.collection-occasion-list { list-style: none; padding: 0; margin: .75rem 0 1rem; display: grid; gap: .75rem; }
+.collection-occasion-card { padding: .85rem 1rem; border: 1px solid rgba(148, 163, 184, 0.38); border-radius: 10px; }
+.collection-occasion-note { margin: .35rem 0 0; }
+.collection-occasion-links { margin: .45rem 0 0; padding-left: 1.2rem; }
+.collection-occasion-links li { margin: .2rem 0; }
+.collection-occasion-edit, .collection-occasion-add { margin-top: .65rem; }
+.collection-occasion-edit summary, .collection-occasion-add summary { cursor: pointer; font-weight: 600; font-size: .92rem; }
+.collection-occasion-filters { display: flex; flex-wrap: wrap; gap: 1rem; margin: .35rem 0 .25rem; }

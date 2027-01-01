@@ -11,7 +11,7 @@ function collection_render_metrics(array $pareto, string $playSince): void
         <div class="collection-metric">
             <span class="collection-metric-label">Total games</span>
             <strong><?php echo number_format($pareto['total_boxes']); ?></strong>
-            <small><?php echo number_format($pareto['kept_boxes']); ?> kept<?php if ($pareto['to_acquire_boxes'] > 0) { ?>, <?php echo number_format($pareto['to_acquire_boxes']); ?> to acquire<?php } ?></small>
+            <small><?php echo number_format($pareto['kept_boxes']); ?> kept<?php if ($pareto['to_acquire_boxes'] > 0) { ?>, <?php echo number_format($pareto['to_acquire_boxes']); ?> to acquire<?php } ?><?php if (!empty($pareto['occasion_boxes'])) { ?> &middot; <?php echo number_format($pareto['occasion_boxes']); ?> <?php echo $pareto['occasion_boxes'] === 1 ? 'occasion-buy' : 'occasion-buys'; ?><?php } ?></small>
         </div>
         <div class="collection-metric">
             <span class="collection-metric-label">Secondary overflow</span>

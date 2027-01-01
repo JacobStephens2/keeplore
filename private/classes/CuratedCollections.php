@@ -28,22 +28,23 @@ final class CuratedCollections
         $this->events = new EventPlans($db, $userId);
     }
 
-    /** Every saved collection owned by this user, with item/kept/to-acquire counts. */
+    /** Every saved collection owned by this user, with active item/kept/to-acquire and occasion-buy counts. */
     public function all(): array
     {
         $rows = $this->rows(
-            'SELECT c.id, c.name, c.notes, c.target_mode, c.min_per_count, c.slot_budget,
+            "SELECT c.id, c.name, c.notes, c.target_mode, c.min_per_count, c.slot_budget,
                 c.max_count, c.play_since,
-                COUNT(g.id) AS item_count,
-                COALESCE(SUM(CASE WHEN COALESCE(g.is_kept, 0) = 1 THEN 1 ELSE 0 END), 0) AS kept_count,
-                COALESCE(SUM(CASE WHEN g.id IS NOT NULL AND COALESCE(g.is_kept, 0) <> 1 THEN 1 ELSE 0 END), 0) AS to_acquire_count
+                COALESCE(SUM(CASE WHEN g.id IS NOT NULL AND ci.shelf <> 'occasion' THEN 1 ELSE 0 END), 0) AS item_count,
+                COALESCE(SUM(CASE WHEN g.id IS NOT NULL AND ci.shelf <> 'occasion' AND COALESCE(g.is_kept, 0) = 1 THEN 1 ELSE 0 END), 0) AS kept_count,
+                COALESCE(SUM(CASE WHEN g.id IS NOT NULL AND ci.shelf <> 'occasion' AND COALESCE(g.is_kept, 0) <> 1 THEN 1 ELSE 0 END), 0) AS to_acquire_count,
+                COALESCE(SUM(CASE WHEN g.id IS NOT NULL AND ci.shelf = 'occasion' THEN 1 ELSE 0 END), 0) AS occasion_count
              FROM curated_collections c
              LEFT JOIN curated_collection_items ci ON ci.collection_id = c.id
              LEFT JOIN games g ON g.id = ci.artifact_id AND g.user_id = c.user_id
              WHERE c.user_id = ?
              GROUP BY c.id, c.name, c.notes, c.target_mode, c.min_per_count, c.slot_budget,
                 c.max_count, c.play_since
-             ORDER BY c.name ASC, c.id ASC',
+             ORDER BY c.name ASC, c.id ASC",
             'i', [$this->userId]
         );
         foreach ($rows as &$row) {
@@ -51,6 +52,7 @@ final class CuratedCollections
             $row['item_count'] = (int) $row['item_count'];
             $row['kept_count'] = (int) $row['kept_count'];
             $row['to_acquire_count'] = (int) $row['to_acquire_count'];
+            $row['occasion_count'] = (int) $row['occasion_count'];
         }
         return $rows;
     }
@@ -67,7 +69,8 @@ final class CuratedCollections
             fn (array $item): array => $this->enrichedItem(
                 $item,
                 $planned[$item['id']]['note'] ?? '',
-                $planned[$item['id']]['shelf'] ?? ''
+                $planned[$item['id']]['shelf'] ?? '',
+                (string) ($planned[$item['id']]['buy_links'] ?? '')
             ),
             $this->items->list(['ids' => array_keys($planned)])
         );
@@ -94,7 +97,7 @@ final class CuratedCollections
         foreach ($membership as $artifactId => $meta) {
             $item = $keptById[$artifactId] ?? $extraById[$artifactId] ?? null;
             if ($item !== null) {
-                $collection['items'][] = $this->enrichedItem($item, $meta['note'], $meta['shelf']);
+                $collection['items'][] = $this->enrichedItem($item, $meta['note'], $meta['shelf'], (string) ($meta['buy_links'] ?? ''));
             }
         }
         $collection['items'] = collection_sorted_by_title($collection['items']);
@@ -274,7 +277,29 @@ final class CuratedCollections
         return $this->insertItems($collectionId, array_fill_keys($itemIds, ''));
     }
 
-    /** Updates per-item note (<=255 chars) and/or shelf tier on a collection item. */
+    /** Add or update an item as an Occasion-buy (shelf='occasion') with optional note and buy links. */
+    public function saveOccasionBuy(int $collectionId, int $itemId, string $note = '', string $buyLinks = ''): void
+    {
+        $this->requireCollection($collectionId);
+        if ($itemId <= 0 || count($this->items->list(['ids' => [$itemId]])) !== 1) {
+            throw new InvalidArgumentException('Choose an item from your own items in Keeplore.');
+        }
+        $note = trim($note);
+        if (mb_strlen($note) > 255) {
+            throw new InvalidArgumentException('Keep the note to 255 characters or fewer.');
+        }
+        $normalizedLinks = collection_validate_buy_links($buyLinks);
+        $linksDb = $normalizedLinks === '' ? null : $normalizedLinks;
+
+        $this->statement(
+            "INSERT INTO curated_collection_items (collection_id, artifact_id, shelf, note, buy_links)
+             VALUES (?, ?, 'occasion', ?, ?)
+             ON DUPLICATE KEY UPDATE shelf = 'occasion', note = VALUES(note), buy_links = VALUES(buy_links)",
+            'iiss', [$collectionId, $itemId, $note, $linksDb]
+        )->close();
+    }
+
+    /** Updates per-item note (<=255 chars), shelf tier, and/or buy links on a collection item. */
     public function updateItem(int $collectionId, int $itemId, array $changes): void
     {
         $this->requireCollection($collectionId);
@@ -298,6 +323,12 @@ final class CuratedCollections
             $sets[] = 'shelf = ?';
             $types .= 's';
             $params[] = $shelf;
+        }
+        if (array_key_exists('buy_links', $changes)) {
+            $normalizedLinks = collection_validate_buy_links((string) $changes['buy_links']);
+            $sets[] = 'buy_links = ?';
+            $types .= 's';
+            $params[] = $normalizedLinks === '' ? null : $normalizedLinks;
         }
         if ($sets === []) {
             return;
@@ -499,7 +530,7 @@ final class CuratedCollections
         return $normalized;
     }
 
-    private function enrichedItem(array $item, string $note, string $shelf = ''): array
+    private function enrichedItem(array $item, string $note, string $shelf = '', string $buyLinks = ''): array
     {
         $number = fn ($value) => $value === null ? null : (int) $value;
         return [
@@ -519,13 +550,14 @@ final class CuratedCollections
             'tags' => (array) ($item['tags'] ?? []),
             'shelf' => $shelf,
             'note' => $note,
+            'buy_links' => $buyLinks,
         ];
     }
 
     private function storedItems(int $collectionId): array
     {
         return array_column($this->rows(
-            'SELECT artifact_id, shelf, note FROM curated_collection_items WHERE collection_id = ?',
+            'SELECT artifact_id, shelf, note, buy_links FROM curated_collection_items WHERE collection_id = ?',
             'i', [$collectionId]
         ), null, 'artifact_id');
     }
