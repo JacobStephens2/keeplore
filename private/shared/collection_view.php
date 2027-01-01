@@ -144,7 +144,17 @@ function collection_render_balance_table(array $plan, ?int $collectionId = null)
 
 function collection_render_groups(array $groups, ?int $collectionId, bool $byTag, bool $byShelf = false): void
 {
+    static $tableSeq = 0;
+    static $statusRendered = false;
     $shelves = collection_plan_shelves();
+    $shelfOrder = ['front' => 0, 'bench' => 1, 'exception' => 2, '' => 3];
+    $showTags = !$byTag;
+    $showShelf = $collectionId !== null && !$byShelf;
+    $showAction = $collectionId !== null;
+    if (!$statusRendered) {
+        $statusRendered = true;
+        echo '<p class="sr-only" role="status" id="collection-sort-status"></p>';
+    }
     foreach ($groups as $group) {
         ?>
         <div class="collection-group">
@@ -152,50 +162,109 @@ function collection_render_groups(array $groups, ?int $collectionId, bool $byTag
                 <h3><?php echo h($group['label']); ?> <small class="menu-support"><?php echo count($group['items']); ?></small></h3>
             <?php } ?>
             <?php $subs = $group['groups'] ?: [['label' => '', 'items' => $group['items']]]; ?>
-            <?php foreach ($subs as $sub) { ?>
+            <?php foreach ($subs as $sub) {
+                $tableSeq++;
+                $tableId = 'collection-group-table-' . $tableSeq;
+                $captionId = 'collection-group-caption-' . $tableSeq;
+                $captionText = trim(($group['label'] !== '' ? $group['label'] : 'Collection games') . ($sub['label'] !== '' ? ' — ' . $sub['label'] : ''));
+                ?>
                 <?php if ($sub['label'] !== '') { ?><h4><?php echo h($sub['label']); ?></h4><?php } ?>
-                <ul class="collection-items">
-                    <?php foreach ($sub['items'] as $item) { ?>
-                        <li>
-                            <div class="collection-line">
-                                <a href="<?php echo url_for('/artifacts/edit.php?id=' . $item['id']); ?>" target="_blank" rel="noopener"><?php echo h($item['Title']); ?></a><?php
-                                $details = [];
+                <div tabindex="0" role="region" aria-labelledby="<?php echo $captionId; ?>" class="collection-items-table-wrap">
+                    <table id="<?php echo $tableId; ?>" class="collection-items-table<?php echo $showTags ? '' : ' no-tags'; ?><?php echo $showShelf ? '' : ' no-shelf'; ?><?php echo $showAction ? '' : ' no-action'; ?>">
+                        <caption id="<?php echo $captionId; ?>" class="sr-only"><?php echo h($captionText); ?></caption>
+                        <thead>
+                            <tr>
+                                <th scope="col" class="col-game" data-type="text" aria-sort="ascending">
+                                    <button type="button" commandfor="<?php echo $tableId; ?>" command="--sort" aria-description="Sortable">Game<span class="collection-sort-icon" aria-hidden="true"></span></button>
+                                </th>
+                                <th scope="col" class="col-players" data-type="number">
+                                    <button type="button" commandfor="<?php echo $tableId; ?>" command="--sort" aria-description="Sortable">Players<span class="collection-sort-icon" aria-hidden="true"></span></button>
+                                </th>
+                                <th scope="col" class="col-time" data-type="number">
+                                    <button type="button" commandfor="<?php echo $tableId; ?>" command="--sort" aria-description="Sortable">Time<span class="collection-sort-icon" aria-hidden="true"></span></button>
+                                </th>
+                                <th scope="col" class="col-plays num" data-type="number">
+                                    <button type="button" commandfor="<?php echo $tableId; ?>" command="--sort" aria-description="Sortable">Plays<span class="collection-sort-icon" aria-hidden="true"></span></button>
+                                </th>
+                                <?php if ($showTags) { ?>
+                                    <th scope="col" class="col-tags" data-type="text">
+                                        <button type="button" commandfor="<?php echo $tableId; ?>" command="--sort" aria-description="Sortable">Tags<span class="collection-sort-icon" aria-hidden="true"></span></button>
+                                    </th>
+                                <?php } ?>
+                                <?php if ($showShelf) { ?>
+                                    <th scope="col" class="col-shelf" data-type="number">
+                                        <button type="button" commandfor="<?php echo $tableId; ?>" command="--sort" aria-description="Sortable">Shelf<span class="collection-sort-icon" aria-hidden="true"></span></button>
+                                    </th>
+                                <?php } ?>
+                                <?php if ($showAction) { ?>
+                                    <th scope="col" class="col-action"><span class="sr-only">Action</span></th>
+                                <?php } ?>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php foreach ($sub['items'] as $item) {
                                 $range = item_player_range($item);
                                 $best = item_best_counts_label($item);
-                                if ($range !== '') {
-                                    $details[] = $best === '' ? $range : $range . ' (' . $best . ')';
-                                } elseif ($best !== '') {
-                                    $details[] = 'best ' . $best;
-                                }
-                                $time = item_play_time($item);
-                                if ($time !== '') {
-                                    $details[] = $time;
-                                }
-                                if ($item['plays_in_window'] > 0) {
-                                    $details[] = $item['plays_in_window'] . ($item['plays_in_window'] === 1 ? ' play' : ' plays');
-                                }
-                                if ($item['note'] !== '') {
-                                    $details[] = $item['note'];
-                                }
-                                echo $details ? ', ' . h(implode(', ', $details)) : '';
+                                $playersText = $range !== '' ? ($best === '' ? $range : $range . ' (' . $best . ')') : ($best !== '' ? 'best ' . $best : '');
+                                $ssCounts = item_sweet_spot_counts($item);
+                                $playersSort = $ssCounts !== [] ? (int) $ssCounts[0] : (int) ($item['MnP'] ?? 999);
+                                $timeText = item_play_time($item);
+                                $timeSort = (int) ($item['MxT'] ?? $item['MnT'] ?? 9999);
+                                $plays = (int) ($item['plays_in_window'] ?? 0);
+                                $tags = (array) ($item['tags'] ?? []);
+                                $tagsSort = $tags !== [] ? mb_strtolower(implode(', ', $tags)) : '~';
+                                $shelfKey = (string) ($item['shelf'] ?? '');
+                                $shelfSort = $shelfOrder[$shelfKey] ?? 3;
                                 ?>
-                                <?php if (!$byShelf && ($item['shelf'] ?? '') !== '' && isset($shelves[$item['shelf']])) { ?><span class="collection-badge collection-badge-shelf"><?php echo h($shelves[$item['shelf']]); ?></span><?php } ?>
-                                <?php if (empty($item['is_kept'])) { ?><span class="collection-badge">Not kept</span><?php } ?>
-                                <?php if (!empty($item['is_in_secondary_collection'])) { ?><span class="collection-badge collection-badge-dashed">Secondary</span><?php } ?>
-                                <?php if (!empty($item['to_get_rid_of'])) { ?><span class="collection-badge">To get rid of</span><?php } ?>
-                                <?php if ($collectionId !== null) { ?>
-                                    <form class="collection-line-remove collection-keep-scroll" method="post" action="<?php echo url_for('/collections/item.php'); ?>">
-                                        <?php echo csrf_input(); ?>
-                                        <input type="hidden" name="collection_id" value="<?php echo $collectionId; ?>">
-                                        <input type="hidden" name="item_id" value="<?php echo $item['id']; ?>">
-                                        <button type="submit" name="action" value="remove" class="collection-remove" aria-label="Remove <?php echo h($item['Title']); ?> from this collection">Remove</button>
-                                    </form>
-                                <?php } ?>
-                            </div>
-                            <?php if ($item['tags'] && !$byTag) { ?><small class="menu-support"><?php echo h(implode(', ', $item['tags'])); ?></small><?php } ?>
-                        </li>
-                    <?php } ?>
-                </ul>
+                                <tr>
+                                    <th scope="row" data-value="<?php echo h(mb_strtolower((string) $item['Title'])); ?>">
+                                        <a class="collection-table-title" href="<?php echo url_for('/artifacts/edit.php?id=' . $item['id']); ?>" target="_blank" rel="noopener"><?php echo h($item['Title']); ?></a>
+                                        <?php if (empty($item['is_kept'])) { ?><span class="collection-badge">Not kept</span><?php } ?>
+                                        <?php if (!empty($item['to_get_rid_of'])) { ?><span class="collection-badge">To get rid of</span><?php } ?>
+                                        <?php if (!$showShelf && !empty($item['is_in_secondary_collection'])) { ?><span class="collection-badge collection-badge-dashed">Secondary</span><?php } ?>
+                                        <?php if ($item['note'] !== '') { ?>
+                                            <span class="collection-table-note"><?php echo h($item['note']); ?></span>
+                                        <?php } ?>
+                                    </th>
+                                    <td data-label="Players" data-value="<?php echo $playersSort; ?>" class="collection-cell-nowrap num-font"><?php echo $playersText !== '' ? h($playersText) : '&mdash;'; ?></td>
+                                    <td data-label="Time" data-value="<?php echo $timeSort; ?>" class="collection-cell-nowrap num-font"><?php echo $timeText !== '' ? h($timeText) : '&mdash;'; ?></td>
+                                    <td data-label="Plays" data-value="<?php echo $plays; ?>" class="num num-font"><?php echo $plays; ?></td>
+                                    <?php if ($showTags) { ?>
+                                        <td data-label="Tags" data-value="<?php echo h($tagsSort); ?>">
+                                            <?php if ($tags) { ?>
+                                                <div class="collection-cell-badges">
+                                                    <?php foreach ($tags as $tag) { ?><span class="collection-tag-chip"><?php echo h($tag); ?></span><?php } ?>
+                                                </div>
+                                            <?php } else { ?>
+                                                <span class="collection-muted">&mdash;</span>
+                                            <?php } ?>
+                                        </td>
+                                    <?php } ?>
+                                    <?php if ($showShelf) { ?>
+                                        <td data-label="Shelf" data-value="<?php echo $shelfSort; ?>">
+                                            <div class="collection-cell-badges">
+                                                <?php if ($shelfKey !== '' && isset($shelves[$shelfKey])) { ?>
+                                                    <span class="collection-pill collection-pill-<?php echo h($shelfKey); ?>"><?php echo h($shelves[$shelfKey]); ?></span>
+                                                <?php } ?>
+                                                <?php if (!empty($item['is_in_secondary_collection'])) { ?><span class="collection-pill collection-pill-secondary">Secondary</span><?php } ?>
+                                            </div>
+                                        </td>
+                                    <?php } ?>
+                                    <?php if ($showAction) { ?>
+                                        <td data-label="Action" class="collection-cell-action">
+                                            <form class="collection-line-remove collection-keep-scroll" method="post" action="<?php echo url_for('/collections/item.php'); ?>">
+                                                <?php echo csrf_input(); ?>
+                                                <input type="hidden" name="collection_id" value="<?php echo $collectionId; ?>">
+                                                <input type="hidden" name="item_id" value="<?php echo $item['id']; ?>">
+                                                <button type="submit" name="action" value="remove" class="collection-remove-ghost" aria-label="Remove <?php echo h($item['Title']); ?> from this collection">Remove</button>
+                                            </form>
+                                        </td>
+                                    <?php } ?>
+                                </tr>
+                            <?php } ?>
+                        </tbody>
+                    </table>
+                </div>
             <?php } ?>
         </div>
         <?php

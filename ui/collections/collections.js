@@ -4,6 +4,7 @@
 
 bindAddFilter();
 bindOccasionFilter();
+bindSortableTables();
 bindCopy();
 rememberFolds();
 keepScroll();
@@ -122,6 +123,72 @@ function bindOccasionFilter() {
       unkeptOnly.addEventListener('change', applyFilter);
     }
     applyFilter();
+  });
+}
+
+function bindSortableTables() {
+  const tables = document.querySelectorAll('table.collection-items-table');
+  if (tables.length === 0) {
+    return;
+  }
+  const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+  const status = document.getElementById('collection-sort-status');
+  const hasInvokerCommands = 'commandForElement' in HTMLButtonElement.prototype;
+
+  function sortTable(table, button) {
+    const th = button.closest('th');
+    if (!th || !table.tBodies[0]) {
+      return;
+    }
+    const direction = th.getAttribute('aria-sort') === 'ascending' ? 'descending' : 'ascending';
+    for (const header of table.tHead.rows[0].cells) {
+      header.removeAttribute('aria-sort');
+    }
+    th.setAttribute('aria-sort', direction);
+
+    const tbody = table.tBodies[0];
+    const index = th.cellIndex;
+    const type = th.dataset.type || 'text';
+    const factor = direction === 'ascending' ? 1 : -1;
+
+    // Read each row's sort key once before sorting.
+    const keyed = [...tbody.rows].map((row) => {
+      const cell = row.cells[index];
+      const raw = cell.dataset.value ?? cell.textContent.trim();
+      return { row, key: type === 'number' ? Number(raw) : raw };
+    });
+
+    keyed.sort((a, b) => {
+      if (type === 'number') {
+        return factor * (a.key - b.key);
+      }
+      return factor * collator.compare(a.key, b.key);
+    });
+
+    for (const entry of keyed) {
+      if (typeof tbody.moveBefore === 'function') {
+        tbody.moveBefore(entry.row, null);
+      } else {
+        tbody.appendChild(entry.row);
+      }
+    }
+
+    if (status) {
+      status.textContent = `Sorted by ${button.textContent.trim()}, ${direction}, ${keyed.length} rows`;
+    }
+  }
+
+  tables.forEach((table) => {
+    table.addEventListener('command', (event) => {
+      if (event.command === '--sort' && event.source) {
+        sortTable(table, event.source);
+      }
+    });
+    if (!hasInvokerCommands && table.tHead) {
+      for (const button of table.tHead.querySelectorAll('button[command="--sort"]')) {
+        button.addEventListener('click', () => sortTable(table, button));
+      }
+    }
   });
 }
 
