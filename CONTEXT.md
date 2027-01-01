@@ -208,7 +208,7 @@ The number of planned games an event should keep in every group its grouping mak
 _Avoid_: Minimum age (an item's own recommended floor).
 
 **Curated collection**:
-A saved list of items (UI label: Collection) for viewing, benchmarking, and culling an owner's game shelf, distinct from **Kept**, **Secondary collection**, and **Event**. Items may be kept or not kept (acquisition proposals), and each entry can carry a short note. The live **My Kept Collection** view uses the same coverage and play-share lens directly on the owner's kept game items.
+A saved list of items (UI label: Collection) for viewing, benchmarking, and culling an owner's game shelf, distinct from **Kept**, **Secondary collection**, and **Event**. Items may be kept or not kept (acquisition proposals), and each entry can carry a short note. The Curated collection page prepares the owner's saved or live view, compares it with Kept games and returns the settings to remember. **My Kept Collection** uses the same games for its list and its play coverage comparison.
 _Avoid_: Legacy survey tables (`collections` / `collectiontitles`).
 
 **Collection target**:
