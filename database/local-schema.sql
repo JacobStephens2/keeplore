@@ -308,6 +308,7 @@ CREATE TABLE IF NOT EXISTS curated_collection_items (
   artifact_id INT NOT NULL,
   shelf VARCHAR(16) NOT NULL DEFAULT '',
   note VARCHAR(255) NOT NULL DEFAULT '',
+  buy_links TEXT NULL DEFAULT NULL,
   PRIMARY KEY (collection_id, artifact_id),
   KEY idx_curated_collection_items_artifact (artifact_id),
   CONSTRAINT fk_curated_collection_items_collection FOREIGN KEY (collection_id)

@@ -12,6 +12,8 @@
  * - collection_plan_table_bands()
  * - collection_plan_dimensions()
  * - collection_plan_view()
+ * - collection_parse_buy_links()
+ * - collection_validate_buy_links()
  * - collection_play_shares()
  * - collection_plan_targets()
  * - collection_plan()
@@ -40,7 +42,87 @@ function collection_plan_shelves(): array
         'front' => 'Front shelf',
         'bench' => 'Bench',
         'exception' => 'Exception',
+        'occasion' => 'Occasion-buy',
     ];
+}
+
+/**
+ * Parse newline-separated buy links ('Label | https://...' or bare URL) into
+ * [['label' => string, 'url' => string], ...], keeping only valid http(s) URLs.
+ */
+function collection_parse_buy_links(string $raw): array
+{
+    $links = [];
+    foreach (preg_split('/\r?\n/', $raw) ?: [] as $line) {
+        $line = trim($line);
+        if ($line === '') {
+            continue;
+        }
+        $parsed = collection_parse_buy_link_line($line);
+        if ($parsed !== null) {
+            $links[] = $parsed;
+        }
+    }
+    return $links;
+}
+
+/**
+ * Validate and normalize newline-separated buy links (<=2000 chars).
+ * Throws InvalidArgumentException if any non-blank line lacks a valid http(s) URL.
+ */
+function collection_validate_buy_links(string $raw): string
+{
+    $raw = trim($raw);
+    if ($raw === '') {
+        return '';
+    }
+    if (mb_strlen($raw) > 2000) {
+        throw new InvalidArgumentException('Keep buy links to 2,000 characters or fewer.');
+    }
+    $normalized = [];
+    foreach (preg_split('/\r?\n/', $raw) ?: [] as $line) {
+        $line = trim($line);
+        if ($line === '') {
+            continue;
+        }
+        $parsed = collection_parse_buy_link_line($line);
+        if ($parsed === null) {
+            throw new InvalidArgumentException('Enter one http(s) link per line (optional "Label | https://...").');
+        }
+        $normalized[] = str_contains($line, '|')
+            ? $parsed['label'] . ' | ' . $parsed['url']
+            : $parsed['url'];
+    }
+    return implode("\n", $normalized);
+}
+
+/** Internal. Parse one non-blank buy-link line or return null if invalid. */
+function collection_parse_buy_link_line(string $line): ?array
+{
+    $label = '';
+    $url = $line;
+    if (str_contains($line, '|')) {
+        [$rawLabel, $rawUrl] = explode('|', $line, 2);
+        $label = trim($rawLabel);
+        $url = trim($rawUrl);
+    }
+    if (!filter_var($url, FILTER_VALIDATE_URL)) {
+        return null;
+    }
+    $parts = parse_url($url);
+    $scheme = strtolower((string) ($parts['scheme'] ?? ''));
+    $host = (string) ($parts['host'] ?? '');
+    if (($scheme !== 'http' && $scheme !== 'https') || $host === '') {
+        return null;
+    }
+    if ($label === '') {
+        $path = rtrim((string) ($parts['path'] ?? ''), '/');
+        $label = $path !== '' ? $host . $path : $host;
+        if (mb_strlen($label) > 64) {
+            $label = mb_substr($label, 0, 61) . '...';
+        }
+    }
+    return ['label' => $label, 'url' => $url];
 }
 
 /** Five table bands collapsing individual player counts into practical game-night groups. */
@@ -263,13 +345,23 @@ function collection_plan(array $collection, array $kept_games, array $play_summa
     $minPerCount = $view['min_per_count'];
     $slotBudget = $view['slot_budget'];
 
-    $items = collection_sorted_by_title($collection['items'] ?? []);
+    $allItems = collection_sorted_by_title($collection['items'] ?? []);
     $byItem = $play_summary['by_item'] ?? [];
-    foreach ($items as &$item) {
+    $items = [];
+    $occasionItems = [];
+    $inCollectionIds = [];
+    foreach ($allItems as $item) {
         $item['plays_in_window'] = (int) ($byItem[$item['id']] ?? 0);
         $item['shelf'] = (string) ($item['shelf'] ?? '');
+        $item['buy_links'] = (string) ($item['buy_links'] ?? '');
+        $inCollectionIds[$item['id']] = true;
+        if ($item['shelf'] === 'occasion') {
+            $item['links'] = collection_parse_buy_links($item['buy_links']);
+            $occasionItems[] = $item;
+        } else {
+            $items[] = $item;
+        }
     }
-    unset($item);
 
     $playShares = collection_play_shares($play_summary['by_player_count'] ?? [], $maxCount);
     $targets = collection_plan_targets($targetMode, $minPerCount, $slotBudget, $playShares, $maxCount);
@@ -314,7 +406,7 @@ function collection_plan(array $collection, array $kept_games, array $play_summa
         ];
     }
 
-    // Pareto stats across kept games and shelf tiers.
+    // Pareto stats across active kept games and shelf tiers (occasion-buys stay separate).
     $keptBoxes = 0;
     $toAcquireItems = [];
     $secondaryBoxes = 0;
@@ -322,9 +414,7 @@ function collection_plan(array $collection, array $kept_games, array $play_summa
     $benchBoxes = 0;
     $exceptionBoxes = 0;
     $playsCovered = 0;
-    $inCollectionIds = [];
     foreach ($items as $item) {
-        $inCollectionIds[$item['id']] = true;
         if (!empty($item['is_kept'])) {
             $keptBoxes++;
             $playsCovered += $item['plays_in_window'];
@@ -356,6 +446,7 @@ function collection_plan(array $collection, array $kept_games, array $play_summa
         'front_boxes' => $frontBoxes,
         'bench_boxes' => $benchBoxes,
         'exception_boxes' => $exceptionBoxes,
+        'occasion_boxes' => count($occasionItems),
         'has_shelves' => ($frontBoxes + $benchBoxes + $exceptionBoxes) > 0,
         'total_slots' => $totalSlots,
         'short_counts' => $shortCount,
@@ -370,6 +461,14 @@ function collection_plan(array $collection, array $kept_games, array $play_summa
     $toAcquireText = implode('', array_map(function (array $item): string {
         return '- [ ] ' . collection_item_line($item) . "\n";
     }, $toAcquireItems));
+
+    $occasionText = implode('', array_map(function (array $item): string {
+        $line = '- [ ] ' . collection_item_line($item) . "\n";
+        foreach ($item['links'] ?? [] as $link) {
+            $line .= '  - ' . $link['label'] . ': ' . $link['url'] . "\n";
+        }
+        return $line;
+    }, $occasionItems));
 
     // Kept games outside this collection (empty on the live Kept view).
     $cullCandidates = [];
@@ -416,6 +515,7 @@ function collection_plan(array $collection, array $kept_games, array $play_summa
         'view' => $view,
         'target_label' => collection_target_label($targetMode, $minPerCount, $slotBudget, $maxCount),
         'groups' => $groups,
+        'active_count' => count($items),
         'filtered_count' => count($displayItems),
         'coverage' => $coverage,
         'context_matrix' => $contextMatrix,
@@ -424,6 +524,10 @@ function collection_plan(array $collection, array $kept_games, array $play_summa
         'to_acquire' => [
             'items' => $toAcquireItems,
             'text' => $toAcquireText,
+        ],
+        'occasion_buys' => [
+            'items' => $occasionItems,
+            'text' => $occasionText,
         ],
         'cull_candidates' => $cullCandidates,
         'text' => collection_plan_text($groups),

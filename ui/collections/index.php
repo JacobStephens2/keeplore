@@ -56,7 +56,7 @@ $eventsToCopy = $collectionsApi->eventsToCopy();
 $page_title = 'Collections';
 include(SHARED_PATH . '/header.php');
 ?>
-<link rel="stylesheet" href="<?php echo url_for('/collections/collections.css?v=2'); ?>">
+<link rel="stylesheet" href="<?php echo url_for('/collections/collections.css?v=3'); ?>">
 <main class="collection-page" data-collection-key="index">
     <header class="page-header">
         <h1>Collections</h1>
@@ -81,7 +81,7 @@ include(SHARED_PATH . '/header.php');
                         <a href="<?php echo url_for('/collections/show.php?id=' . $col['id']); ?>"><?php echo h($col['name']); ?></a>
                         <span class="menu-support">
                             <?php echo $col['item_count']; ?> <?php echo $col['item_count'] === 1 ? 'game' : 'games'; ?>
-                            (<?php echo $col['kept_count']; ?> kept<?php if ($col['to_acquire_count'] > 0) { ?>, <?php echo $col['to_acquire_count']; ?> to acquire<?php } ?>)
+                            (<?php echo $col['kept_count']; ?> kept<?php if ($col['to_acquire_count'] > 0) { ?>, <?php echo $col['to_acquire_count']; ?> to acquire<?php } ?>)<?php if (!empty($col['occasion_count'])) { ?> &middot; <?php echo $col['occasion_count']; ?> <?php echo $col['occasion_count'] === 1 ? 'occasion-buy' : 'occasion-buys'; ?><?php } ?>
                             <?php if ($col['target_mode'] !== 'none') { ?>
                                 <span class="collection-badge"><?php echo h($targetModes[$col['target_mode']] ?? $col['target_mode']); ?></span>
                             <?php } ?>

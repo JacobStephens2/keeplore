@@ -141,6 +141,39 @@ final class CuratedCollectionsTest extends MySqlTestCase
         $this->collections()->addItems($id, [20]); // belongs to user 2
     }
 
+    public function test_occasion_buys_save_update_promote_and_stay_out_of_active_counts(): void
+    {
+        $api = $this->collections();
+        $id = $api->save(['name' => 'Core']);
+        $api->addItems($id, [10]);
+        $api->saveOccasionBuy($id, 11, 'Before big party', "Market | https://example.com/wolf\nhttps://example.com/ks");
+
+        $summary = $api->all()[0];
+        $this->assertSame(1, $summary['item_count']);
+        $this->assertSame(1, $summary['kept_count']);
+        $this->assertSame(1, $summary['occasion_count']);
+
+        $page = $api->page($id, [], []);
+        $this->assertSame(1, $page['plan']['active_count']);
+        $this->assertSame([11], array_column($page['plan']['occasion_buys']['items'], 'id'));
+        $this->assertCount(2, $page['plan']['occasion_buys']['items'][0]['links']);
+
+        try {
+            $api->saveOccasionBuy($id, 11, 'Bad', 'javascript:alert(1)');
+            $this->fail('Accepted javascript URL.');
+        } catch (\InvalidArgumentException) {
+            $this->addToAssertionCount(1);
+        }
+
+        // Promote to Front shelf without wiping note.
+        $api->updateItem($id, 11, ['shelf' => 'front']);
+        $byId = array_column($api->find($id)['items'], null, 'id');
+        $this->assertSame('front', $byId[11]['shelf']);
+        $this->assertSame('Before big party', $byId[11]['note']);
+        $this->assertSame(2, $api->all()[0]['item_count']);
+        $this->assertSame(0, $api->all()[0]['occasion_count']);
+    }
+
     public function test_copy_from_event_copies_name_notes_items_and_item_notes(): void
     {
         $this->runSql("INSERT INTO events (id, user_id, name, notes) VALUES (1, 1, 'Sweet Spots', 'Event notes');
