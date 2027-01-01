@@ -25,7 +25,7 @@ $cullCandidates = $plan['cull_candidates'];
 $page_title = $collection['name'];
 include(SHARED_PATH . '/header.php');
 ?>
-<link rel="stylesheet" href="<?php echo url_for('/collections/collections.css?v=3'); ?>">
+<link rel="stylesheet" href="<?php echo url_for('/collections/collections.css?v=4'); ?>">
 <main class="collection-page" data-collection-key="show-<?php echo $id; ?>">
     <header class="page-header">
         <p class="section-label"><a href="<?php echo url_for('/collections/index.php'); ?>">Collections</a></p>
@@ -36,7 +36,7 @@ include(SHARED_PATH . '/header.php');
     </header>
 
     <?php collection_render_metrics($plan['pareto'], $view['play_since']); ?>
-    <?php collection_render_balance_table($plan); ?>
+    <?php collection_render_balance_table($plan, $id); ?>
 
     <?php if ($toAcquire['items']) { ?>
         <details class="collection-text" id="collection-acquire" data-fold="acquire" open>

@@ -115,7 +115,8 @@ CREATE TABLE IF NOT EXISTS uses_players (
   use_id INT NOT NULL,
   player_id INT NOT NULL,
   user_id INT NOT NULL,
-  KEY idx_uses_players_use (use_id)
+  KEY idx_uses_players_use (use_id),
+  KEY idx_uses_players_user_use (user_id, use_id, player_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS responses (
@@ -300,6 +301,7 @@ CREATE TABLE IF NOT EXISTS curated_collections (
   slot_budget SMALLINT UNSIGNED NOT NULL DEFAULT 0,
   max_count TINYINT UNSIGNED NOT NULL DEFAULT 12,
   play_since DATE NULL DEFAULT NULL,
+  custom_targets TEXT NULL DEFAULT NULL,
   KEY idx_curated_collections_user (user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 

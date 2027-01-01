@@ -24,7 +24,7 @@ function release_schema_is_ready(mysqli $db): bool
         'events' => 'id, user_id, name, starts_on, ends_on, notes',
         'event_items' => 'event_id, artifact_id, setting, note, is_packed',
         'event_players' => 'event_id, player_id',
-        'curated_collections' => 'id, user_id, name, notes, target_mode, min_per_count, slot_budget, max_count, play_since',
+        'curated_collections' => 'id, user_id, name, notes, target_mode, min_per_count, slot_budget, max_count, play_since, custom_targets',
         'curated_collection_items' => 'collection_id, artifact_id, shelf, note, buy_links',
     ];
     try {

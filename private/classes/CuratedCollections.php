@@ -33,7 +33,7 @@ final class CuratedCollections
     {
         $rows = $this->rows(
             "SELECT c.id, c.name, c.notes, c.target_mode, c.min_per_count, c.slot_budget,
-                c.max_count, c.play_since,
+                c.max_count, c.play_since, c.custom_targets,
                 COALESCE(SUM(CASE WHEN g.id IS NOT NULL AND ci.shelf <> 'occasion' THEN 1 ELSE 0 END), 0) AS item_count,
                 COALESCE(SUM(CASE WHEN g.id IS NOT NULL AND ci.shelf <> 'occasion' AND COALESCE(g.is_kept, 0) = 1 THEN 1 ELSE 0 END), 0) AS kept_count,
                 COALESCE(SUM(CASE WHEN g.id IS NOT NULL AND ci.shelf <> 'occasion' AND COALESCE(g.is_kept, 0) <> 1 THEN 1 ELSE 0 END), 0) AS to_acquire_count,
@@ -43,7 +43,7 @@ final class CuratedCollections
              LEFT JOIN games g ON g.id = ci.artifact_id AND g.user_id = c.user_id
              WHERE c.user_id = ?
              GROUP BY c.id, c.name, c.notes, c.target_mode, c.min_per_count, c.slot_budget,
-                c.max_count, c.play_since
+                c.max_count, c.play_since, c.custom_targets
              ORDER BY c.name ASC, c.id ASC",
             'i', [$this->userId]
         );
@@ -214,12 +214,16 @@ final class CuratedCollections
     public function save(array $input, ?int $id = null): int
     {
         $data = $this->validateHeader($input);
+        $hasCustomTargets = array_key_exists('custom_targets', $input);
+        $customTargetsJson = $hasCustomTargets
+            ? collection_validate_custom_targets($input['custom_targets'])
+            : null;
         if ($id === null) {
             $this->statement(
                 'INSERT INTO curated_collections
-                    (user_id, name, notes, target_mode, min_per_count, slot_budget, max_count, play_since)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-                'isssiiis',
+                    (user_id, name, notes, target_mode, min_per_count, slot_budget, max_count, play_since, custom_targets)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                'isssiiiss',
                 [
                     $this->userId,
                     $data['name'],
@@ -229,31 +233,76 @@ final class CuratedCollections
                     $data['slot_budget'],
                     $data['max_count'],
                     $data['play_since'],
+                    $customTargetsJson,
                 ]
             )->close();
             return (int) $this->db->insert_id;
         }
 
         $this->requireCollection($id);
-        $this->statement(
-            'UPDATE curated_collections
-             SET name = ?, notes = ?, target_mode = ?, min_per_count = ?,
-                 slot_budget = ?, max_count = ?, play_since = ?
-             WHERE id = ? AND user_id = ?',
-            'sssiiisii',
-            [
-                $data['name'],
-                $data['notes'],
-                $data['target_mode'],
-                $data['min_per_count'],
-                $data['slot_budget'],
-                $data['max_count'],
-                $data['play_since'],
-                $id,
-                $this->userId,
-            ]
-        )->close();
+        if ($hasCustomTargets) {
+            $this->statement(
+                'UPDATE curated_collections
+                 SET name = ?, notes = ?, target_mode = ?, min_per_count = ?,
+                     slot_budget = ?, max_count = ?, play_since = ?, custom_targets = ?
+                 WHERE id = ? AND user_id = ?',
+                'sssiiissii',
+                [
+                    $data['name'],
+                    $data['notes'],
+                    $data['target_mode'],
+                    $data['min_per_count'],
+                    $data['slot_budget'],
+                    $data['max_count'],
+                    $data['play_since'],
+                    $customTargetsJson,
+                    $id,
+                    $this->userId,
+                ]
+            )->close();
+        } else {
+            $this->statement(
+                'UPDATE curated_collections
+                 SET name = ?, notes = ?, target_mode = ?, min_per_count = ?,
+                     slot_budget = ?, max_count = ?, play_since = ?
+                 WHERE id = ? AND user_id = ?',
+                'sssiiisii',
+                [
+                    $data['name'],
+                    $data['notes'],
+                    $data['target_mode'],
+                    $data['min_per_count'],
+                    $data['slot_budget'],
+                    $data['max_count'],
+                    $data['play_since'],
+                    $id,
+                    $this->userId,
+                ]
+            )->close();
+        }
         return $id;
+    }
+
+    /** Save per-player-count custom target overrides (empty array clears all overrides). */
+    public function saveCustomTargets(int $collectionId, array $targets, ?string $targetMode = null): void
+    {
+        $this->requireCollection($collectionId);
+        $json = collection_validate_custom_targets($targets);
+        if ($targetMode !== null) {
+            $modes = collection_plan_target_modes();
+            if (!isset($modes[$targetMode])) {
+                throw new InvalidArgumentException('Choose a valid target mode.');
+            }
+            $this->statement(
+                'UPDATE curated_collections SET custom_targets = ?, target_mode = ? WHERE id = ? AND user_id = ?',
+                'ssii', [$json, $targetMode, $collectionId, $this->userId]
+            )->close();
+            return;
+        }
+        $this->statement(
+            'UPDATE curated_collections SET custom_targets = ? WHERE id = ? AND user_id = ?',
+            'sii', [$json, $collectionId, $this->userId]
+        )->close();
     }
 
     /** Deletes one saved collection owned by this user. */
@@ -414,18 +463,23 @@ final class CuratedCollections
     private function playSummary(string $since): array
     {
         $dateSql = $since !== '' ? ' AND u.use_date >= ?' : '';
-        $types = $since !== '' ? 'is' : 'i';
-        $params = $since !== '' ? [$this->userId, $since] : [$this->userId];
+        $types = $since !== '' ? 'iis' : 'ii';
+        $params = $since !== '' ? [$this->userId, $this->userId, $since] : [$this->userId, $this->userId];
 
+        // Pre-aggregate uses_players once so MySQL avoids a Block Nested Loop scan per use row.
         $rows = $this->rows(
-            "SELECT u.id AS use_id, u.artifact_id, t.objectType AS type_name,
-                COUNT(DISTINCT up.player_id) AS participant_count
+            "SELECT u.artifact_id, t.objectType AS type_name,
+                COALESCE(up.participant_count, 0) AS participant_count
              FROM uses u
              JOIN games g ON g.id = u.artifact_id AND g.user_id = u.user_id
              LEFT JOIN types t ON t.id = g.type_id
-             LEFT JOIN uses_players up ON up.use_id = u.id AND up.user_id = u.user_id
-             WHERE u.user_id = ?{$dateSql}
-             GROUP BY u.id, u.artifact_id, t.objectType",
+             LEFT JOIN (
+                 SELECT use_id, COUNT(DISTINCT player_id) AS participant_count
+                 FROM uses_players
+                 WHERE user_id = ?
+                 GROUP BY use_id
+             ) up ON up.use_id = u.id
+             WHERE u.user_id = ?{$dateSql}",
             $types, $params
         );
 
@@ -454,7 +508,7 @@ final class CuratedCollections
     private function header(int $id): ?array
     {
         $row = $this->rows(
-            'SELECT id, name, notes, target_mode, min_per_count, slot_budget, max_count, play_since
+            'SELECT id, name, notes, target_mode, min_per_count, slot_budget, max_count, play_since, custom_targets
              FROM curated_collections WHERE id = ? AND user_id = ?',
             'ii', [$id, $this->userId]
         )[0] ?? null;
@@ -470,6 +524,7 @@ final class CuratedCollections
         $row['slot_budget'] = (int) ($row['slot_budget'] ?? 0);
         $row['max_count'] = max(2, min(20, (int) ($row['max_count'] ?? 12)));
         $row['play_since'] = (string) ($row['play_since'] ?? '');
+        $row['custom_targets'] = collection_parse_custom_targets($row['custom_targets'] ?? null, $row['max_count']);
         return $row;
     }
 

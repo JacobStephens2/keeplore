@@ -44,11 +44,12 @@ function collection_render_metrics(array $pareto, string $playSince): void
     <?php
 }
 
-function collection_render_balance_table(array $plan): void
+function collection_render_balance_table(array $plan, ?int $collectionId = null): void
 {
     $coverage = $plan['coverage'];
-    $hasTargets = $plan['view']['target_mode'] !== 'none';
+    $hasTargets = !empty($plan['has_targets']) || $plan['view']['target_mode'] !== 'none';
     $hasShelves = !empty($plan['pareto']['has_shelves']);
+    $customTargets = (array) ($plan['view']['custom_targets'] ?? []);
     $maxPlayShare = max(1.0, ...array_column($coverage, 'play_share'));
     ?>
     <section class="collection-section" aria-label="Sweet-spot balance">
@@ -83,7 +84,7 @@ function collection_render_balance_table(array $plan): void
                             <td class="num"><?php echo $row['main']; ?></td>
                             <td class="num"><?php echo $row['other']; ?></td>
                             <?php if ($hasTargets) { ?>
-                                <td class="num"><?php echo $row['target'] ?? '&mdash;'; ?></td>
+                                <td class="num"><?php echo $row['target'] !== null ? $row['target'] : '&mdash;'; ?><?php if (!empty($row['is_custom_target'])) { ?><span class="collection-target-mark" title="Custom target">*</span><?php } ?></td>
                                 <td class="collection-status-<?php echo h($row['status']); ?>">
                                     <?php
                                     if ($row['status'] === 'short') {
@@ -109,6 +110,34 @@ function collection_render_balance_table(array $plan): void
                 </tbody>
             </table>
         </div>
+        <?php if ($collectionId !== null) { ?>
+            <details class="collection-targets-editor" data-fold="custom-targets">
+                <summary>Customize targets per count<?php if ($customTargets) { ?> <small class="menu-support"><?php echo count($customTargets); ?> custom</small><?php } ?></summary>
+                <p class="menu-support">Leave blank to use the formula target (shown as placeholder), enter <code>0</code> to clear a count&rsquo;s target, or enter any whole number <code>1&ndash;99</code>.</p>
+                <form class="collection-keep-scroll" method="post" action="<?php echo url_for('/collections/item.php'); ?>">
+                    <?php echo csrf_input(); ?>
+                    <input type="hidden" name="collection_id" value="<?php echo $collectionId; ?>">
+                    <div class="collection-targets-grid">
+                        <?php foreach ($coverage as $row) {
+                            $n = $row['players'];
+                            $val = array_key_exists($n, $customTargets) ? (string) $customTargets[$n] : '';
+                            $placeholder = $row['formula_target'] !== null ? (string) $row['formula_target'] : '—';
+                            ?>
+                            <label>
+                                <span><?php echo $n; ?>p</span>
+                                <input type="number" name="custom_targets[<?php echo $n; ?>]" min="0" max="99" inputmode="numeric" placeholder="<?php echo h($placeholder); ?>" value="<?php echo h($val); ?>">
+                            </label>
+                        <?php } ?>
+                    </div>
+                    <div class="collection-actions">
+                        <button type="submit" name="action" value="save_targets">Save custom targets</button>
+                        <?php if ($customTargets) { ?>
+                            <button type="submit" name="action" value="clear_targets" class="collection-remove">Clear all overrides</button>
+                        <?php } ?>
+                    </div>
+                </form>
+            </details>
+        <?php } ?>
     </section>
     <?php
 }

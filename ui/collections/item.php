@@ -29,6 +29,13 @@ try {
         );
         $_SESSION['message'] = 'Occasion-buy saved.';
         $anchor = '#collection-occasion-buys';
+    } elseif ($action === 'save_targets') {
+        $targets = is_array($_POST['custom_targets'] ?? null) ? $_POST['custom_targets'] : [];
+        $collectionsApi->saveCustomTargets($collectionId, $targets);
+        $_SESSION['message'] = 'Custom targets saved.';
+    } elseif ($action === 'clear_targets') {
+        $collectionsApi->saveCustomTargets($collectionId, []);
+        $_SESSION['message'] = 'Custom target overrides cleared.';
     } elseif ($action === 'promote_front' && $itemId) {
         $collectionsApi->updateItem($collectionId, $itemId, ['shelf' => 'front']);
         $_SESSION['message'] = 'Moved to Front shelf.';

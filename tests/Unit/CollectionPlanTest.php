@@ -346,4 +346,49 @@ final class CollectionPlanTest extends TestCase
         $this->assertStringContainsString('https://boardgamegeek.com/market/product/4142660', $plan['occasion_buys']['text']);
         $this->assertStringNotContainsString('Panic on Wall Street', $plan['text']);
     }
+
+    public function test_custom_targets_mode_and_formula_overrides_including_zero_clear(): void
+    {
+        $shares = \collection_play_shares(self::JACOB_2022_2026_PLAYS, 6);
+
+        // Standalone custom mode
+        $custom = \collection_plan_targets('custom', 0, 0, $shares, 6, [2 => 10, 5 => 4]);
+        $this->assertSame([2 => 10, 5 => 4], $custom);
+
+        // Formula mode with override (2 => 11) and explicit clear (6 => 0)
+        $base = \collection_plan_targets('flat_min', 3, 0, $shares, 6);
+        $overridden = \collection_plan_targets('flat_min', 3, 0, $shares, 6, [2 => 11, 6 => 0]);
+        $this->assertSame(3, $base[2]);
+        $this->assertSame([2 => 11, 3 => 3, 4 => 3, 5 => 3], $overridden);
+
+        // Validate & reject invalid inputs
+        $this->assertSame('{"2":10,"5":4}', \collection_validate_custom_targets(['5' => '4', '2' => '10', '3' => '']));
+        $this->assertNull(\collection_validate_custom_targets(['2' => '  ', '3' => null]));
+        foreach ([['2' => '-1'], ['2' => '100'], ['2' => 'abc'], ['1' => '3'], ['21' => '3']] as $bad) {
+            try {
+                \collection_validate_custom_targets($bad);
+                $this->fail('Accepted invalid custom targets: ' . json_encode($bad));
+            } catch (\InvalidArgumentException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+
+        // Full collection_plan exposes formula_target, is_custom_target, and has_targets
+        $plan = \collection_plan(
+            ['name' => 'Custom', 'items' => [], 'target_mode' => 'flat_min', 'min_per_count' => 3, 'max_count' => 4, 'custom_targets' => ['2' => 11, '4' => 0]],
+            [],
+            ['by_player_count' => [], 'by_item' => []]
+        );
+        $byCount = array_column($plan['coverage'], null, 'players');
+        $this->assertTrue($plan['has_targets']);
+        $this->assertSame(11, $byCount[2]['target']);
+        $this->assertSame(3, $byCount[2]['formula_target']);
+        $this->assertTrue($byCount[2]['is_custom_target']);
+        $this->assertSame(3, $byCount[3]['target']);
+        $this->assertFalse($byCount[3]['is_custom_target']);
+        $this->assertNull($byCount[4]['target']);
+        $this->assertSame(3, $byCount[4]['formula_target']);
+        $this->assertTrue($byCount[4]['is_custom_target']);
+        $this->assertStringContainsString('2 custom', $plan['target_label']);
+    }
 }
