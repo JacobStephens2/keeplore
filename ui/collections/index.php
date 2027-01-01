@@ -56,7 +56,7 @@ $eventsToCopy = $collectionsApi->eventsToCopy();
 $page_title = 'Collections';
 include(SHARED_PATH . '/header.php');
 ?>
-<link rel="stylesheet" href="<?php echo url_for('/collections/collections.css?v=1'); ?>">
+<link rel="stylesheet" href="<?php echo url_for('/collections/collections.css?v=2'); ?>">
 <main class="collection-page" data-collection-key="index">
     <header class="page-header">
         <h1>Collections</h1>

@@ -33,7 +33,7 @@ final class CuratedCollectionRoutesTest extends MySqlTestCase
                 (10, 1, 'Core & <em>', 1, 1, 0), (11, 1, 'Flagged', 1, 1, 1),
                 (12, 1, 'Wishlist', 1, 0, 0), (13, 1, 'Other kept', 1, 1, 0);
             INSERT INTO curated_collections (id, user_id, name) VALUES (1, 1, 'Core'), (2, 2, 'Private');
-            INSERT INTO curated_collection_items VALUES (1, 10, ''), (1, 12, 'Try & <em>');
+            INSERT INTO curated_collection_items (collection_id, artifact_id, note) VALUES (1, 10, ''), (1, 12, 'Try & <em>');
             SQL);
     }
 

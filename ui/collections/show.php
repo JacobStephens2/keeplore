@@ -15,13 +15,15 @@ $_SESSION['collection_view'][$id] = $page['remember'];
 ['collection' => $collection, 'plan' => $plan, 'dimensions' => $dimensions,
     'by_tag' => $byTag, 'items_to_add' => $toAdd] = $page;
 $view = $plan['view'];
+$byShelf = $view['by'] === 'shelf' || $view['then'] === 'shelf';
+$shelves = collection_plan_shelves();
 $toAcquire = $plan['to_acquire'];
 $cullCandidates = $plan['cull_candidates'];
 
 $page_title = $collection['name'];
 include(SHARED_PATH . '/header.php');
 ?>
-<link rel="stylesheet" href="<?php echo url_for('/collections/collections.css?v=1'); ?>">
+<link rel="stylesheet" href="<?php echo url_for('/collections/collections.css?v=2'); ?>">
 <main class="collection-page" data-collection-key="show-<?php echo $id; ?>">
     <header class="page-header">
         <p class="section-label"><a href="<?php echo url_for('/collections/index.php'); ?>">Collections</a></p>
@@ -33,6 +35,7 @@ include(SHARED_PATH . '/header.php');
 
     <?php collection_render_metrics($plan['pareto'], $view['play_since']); ?>
     <?php collection_render_balance_table($plan); ?>
+    <?php collection_render_context_matrix($plan); ?>
 
     <?php if ($toAcquire['items']) { ?>
         <details class="collection-text" id="collection-acquire" data-fold="acquire" open>
@@ -85,7 +88,7 @@ include(SHARED_PATH . '/header.php');
 
     <?php if ($collection['items']) { ?>
         <details class="collection-section" data-fold="items" open>
-            <summary><h2>Games in collection <small class="menu-support"><?php echo count($collection['items']); ?></small></h2></summary>
+            <summary><h2>Games in collection <small class="menu-support"><?php echo $view['shelf'] !== '' ? ($plan['filtered_count'] . ' of ' . count($collection['items'])) : count($collection['items']); ?></small></h2></summary>
             <form class="collection-controls" method="get" action="<?php echo url_for('/collections/show.php'); ?>">
                 <input type="hidden" name="id" value="<?php echo $id; ?>">
                 <label>Group by
@@ -102,6 +105,15 @@ include(SHARED_PATH . '/header.php');
                         <?php } ?>
                     </select>
                 </label>
+                <label>Shelf
+                    <select name="shelf">
+                        <option value="" <?php echo $view['shelf'] === '' ? 'selected' : ''; ?>>All shelves</option>
+                        <option value="front" <?php echo $view['shelf'] === 'front' ? 'selected' : ''; ?>>Front shelf</option>
+                        <option value="bench" <?php echo $view['shelf'] === 'bench' ? 'selected' : ''; ?>>Bench</option>
+                        <option value="exception" <?php echo $view['shelf'] === 'exception' ? 'selected' : ''; ?>>Exception</option>
+                        <option value="unassigned" <?php echo $view['shelf'] === 'unassigned' ? 'selected' : ''; ?>>Unassigned</option>
+                    </select>
+                </label>
                 <label>Sweet spot order
                     <select name="order">
                         <option value="asc" <?php echo $view['order'] === 'asc' ? 'selected' : ''; ?>>Ascending</option>
@@ -116,7 +128,7 @@ include(SHARED_PATH . '/header.php');
                 </label>
                 <button type="submit">Update</button>
             </form>
-            <?php collection_render_groups($plan['groups'], $id, $byTag); ?>
+            <?php collection_render_groups($plan['groups'], $id, $byTag, $byShelf); ?>
         </details>
 
         <details class="collection-text" data-fold="plain-text">
@@ -140,6 +152,7 @@ include(SHARED_PATH . '/header.php');
                             <th class="num">Plays</th>
                             <th>Last use</th>
                             <th>Tags</th>
+                            <th>Action</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -153,6 +166,15 @@ include(SHARED_PATH . '/header.php');
                                 <td class="num"><?php echo $game['plays_in_window']; ?></td>
                                 <td><?php echo $game['last_use'] ? h($game['last_use']) : '&mdash;'; ?></td>
                                 <td><?php echo $game['tags'] ? h(implode(', ', $game['tags'])) : '&mdash;'; ?></td>
+                                <td>
+                                    <form class="collection-line-remove collection-keep-scroll" method="post" action="<?php echo url_for('/collections/item.php'); ?>">
+                                        <?php echo csrf_input(); ?>
+                                        <input type="hidden" name="collection_id" value="<?php echo $id; ?>">
+                                        <input type="hidden" name="action" value="add">
+                                        <input type="hidden" name="item_ids[]" value="<?php echo $game['id']; ?>">
+                                        <button type="submit" class="collection-remove" aria-label="Add <?php echo h($game['Title']); ?> to this collection">+ Add</button>
+                                    </form>
+                                </td>
                             </tr>
                         <?php } ?>
                     </tbody>
@@ -165,14 +187,21 @@ include(SHARED_PATH . '/header.php');
 
     <?php if ($collection['items']) { ?>
         <details class="collection-section collection-manage" data-fold="notes">
-            <summary><h2>Item notes</h2></summary>
-            <p class="menu-support">A short rationale per game (for example, &ldquo;2p main &middot; 13 plays&rdquo; or &ldquo;acquisition proposal&rdquo;).</p>
+            <summary><h2>Manage shelf &amp; notes</h2></summary>
+            <p class="menu-support">Assign a shelf tier (Front shelf, Bench, or Exception) and a short rationale per game.</p>
             <?php foreach ($collection['items'] as $item) { ?>
-                <form class="collection-item-row" method="post" action="<?php echo url_for('/collections/item.php'); ?>">
+                <form class="collection-item-row collection-keep-scroll" method="post" action="<?php echo url_for('/collections/item.php'); ?>">
                     <?php echo csrf_input(); ?>
                     <input type="hidden" name="collection_id" value="<?php echo $id; ?>">
                     <input type="hidden" name="item_id" value="<?php echo $item['id']; ?>">
                     <a class="collection-item-title" href="<?php echo url_for('/artifacts/edit.php?id=' . $item['id']); ?>" target="_blank" rel="noopener"><?php echo h($item['Title']); ?></a>
+                    <label><span class="sr-only">Shelf for <?php echo h($item['Title']); ?></span>
+                        <select name="shelf">
+                            <?php foreach ($shelves as $shelfKey => $shelfLabel) { ?>
+                                <option value="<?php echo h($shelfKey); ?>" <?php echo ($item['shelf'] ?? '') === $shelfKey ? 'selected' : ''; ?>><?php echo h($shelfLabel); ?></option>
+                            <?php } ?>
+                        </select>
+                    </label>
                     <label><span class="sr-only">Note for <?php echo h($item['Title']); ?></span>
                         <input type="text" name="note" maxlength="255" placeholder="Note" value="<?php echo h($item['note']); ?>">
                     </label>

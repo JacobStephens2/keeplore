@@ -8,6 +8,8 @@
  *
  * Public interface:
  * - collection_plan_target_modes()
+ * - collection_plan_shelves()
+ * - collection_plan_table_bands()
  * - collection_plan_dimensions()
  * - collection_plan_view()
  * - collection_play_shares()
@@ -30,11 +32,36 @@ function collection_plan_target_modes(): array
     ];
 }
 
+/** Shelf tiers supported per item inside a curated collection. */
+function collection_plan_shelves(): array
+{
+    return [
+        '' => 'Unassigned',
+        'front' => 'Front shelf',
+        'bench' => 'Bench',
+        'exception' => 'Exception',
+    ];
+}
+
+/** Five table bands collapsing individual player counts into practical game-night groups. */
+function collection_plan_table_bands(): array
+{
+    return [
+        ['key' => '2p', 'label' => '2 players', 'min' => 2, 'max' => 2],
+        ['key' => '3p', 'label' => '3 players', 'min' => 3, 'max' => 3],
+        ['key' => '4p', 'label' => '4 players', 'min' => 4, 'max' => 4],
+        ['key' => '5-6p', 'label' => '5–6 players', 'min' => 5, 'max' => 6],
+        ['key' => '7p+', 'label' => '7+ players', 'min' => 7, 'max' => null],
+    ];
+}
+
 /** Grouping dimensions supported on a collection page. */
 function collection_plan_dimensions(): array
 {
     return [
         'players' => 'Sweet spot',
+        'band' => 'Table band (2p–7p+)',
+        'shelf' => 'Shelf tier',
         'tag' => 'Tag',
         'none' => 'Nothing',
     ];
@@ -53,6 +80,7 @@ function collection_plan_view(array $request, array $saved = []): array
         'by' => 'players',
         'then' => 'none',
         'tags' => '',
+        'shelf' => '',
         'order' => 'asc',
         'play_since' => '',
         'include_to_get_rid_of' => false,
@@ -77,6 +105,10 @@ function collection_plan_view(array $request, array $saved = []): array
     if ($tags !== '' && $by !== 'tag' && $then === 'none') {
         $then = 'tag';
     }
+    $allowedShelves = ['', 'front', 'bench', 'exception', 'unassigned'];
+    $rawShelf = array_key_exists('shelf', $request) ? $request['shelf'] : $saved['shelf'];
+    $shelf = (is_string($rawShelf) && in_array($rawShelf, $allowedShelves, true)) ? $rawShelf : '';
+
     $order = ($request['order'] ?? $saved['order']) === 'desc' ? 'desc' : 'asc';
 
     $rawSince = array_key_exists('play_since', $request) ? $request['play_since'] : $saved['play_since'];
@@ -105,6 +137,7 @@ function collection_plan_view(array $request, array $saved = []): array
         'by' => $by,
         'then' => $then,
         'tags' => $tags,
+        'shelf' => $shelf,
         'order' => $order,
         'play_since' => $playSince,
         'include_to_get_rid_of' => $includeRid,
@@ -234,6 +267,7 @@ function collection_plan(array $collection, array $kept_games, array $play_summa
     $byItem = $play_summary['by_item'] ?? [];
     foreach ($items as &$item) {
         $item['plays_in_window'] = (int) ($byItem[$item['id']] ?? 0);
+        $item['shelf'] = (string) ($item['shelf'] ?? '');
     }
     unset($item);
 
@@ -280,10 +314,13 @@ function collection_plan(array $collection, array $kept_games, array $play_summa
         ];
     }
 
-    // Pareto stats across kept games.
+    // Pareto stats across kept games and shelf tiers.
     $keptBoxes = 0;
     $toAcquireItems = [];
     $secondaryBoxes = 0;
+    $frontBoxes = 0;
+    $benchBoxes = 0;
+    $exceptionBoxes = 0;
     $playsCovered = 0;
     $inCollectionIds = [];
     foreach ($items as $item) {
@@ -297,6 +334,13 @@ function collection_plan(array $collection, array $kept_games, array $play_summa
         if (!empty($item['is_in_secondary_collection'])) {
             $secondaryBoxes++;
         }
+        if ($item['shelf'] === 'front') {
+            $frontBoxes++;
+        } elseif ($item['shelf'] === 'bench') {
+            $benchBoxes++;
+        } elseif ($item['shelf'] === 'exception') {
+            $exceptionBoxes++;
+        }
     }
 
     $totalKeptPlays = 0;
@@ -309,6 +353,10 @@ function collection_plan(array $collection, array $kept_games, array $play_summa
         'kept_boxes' => $keptBoxes,
         'to_acquire_boxes' => count($toAcquireItems),
         'secondary_boxes' => $secondaryBoxes,
+        'front_boxes' => $frontBoxes,
+        'bench_boxes' => $benchBoxes,
+        'exception_boxes' => $exceptionBoxes,
+        'has_shelves' => ($frontBoxes + $benchBoxes + $exceptionBoxes) > 0,
         'total_slots' => $totalSlots,
         'short_counts' => $shortCount,
         'plays_covered' => $playsCovered,
@@ -316,6 +364,8 @@ function collection_plan(array $collection, array $kept_games, array $play_summa
         'play_coverage_pct' => $totalKeptPlays > 0 ? round(100.0 * $playsCovered / $totalKeptPlays, 1) : 0.0,
         'plays_per_kept_box' => $keptBoxes > 0 ? round($playsCovered / $keptBoxes, 2) : 0.0,
     ];
+
+    $contextMatrix = collection_context_matrix($items, $play_summary['by_player_count'] ?? []);
 
     $toAcquireText = implode('', array_map(function (array $item): string {
         return '- [ ] ' . collection_item_line($item) . "\n";
@@ -345,19 +395,30 @@ function collection_plan(array $collection, array $kept_games, array $play_summa
         });
     }
 
+    $displayItems = $items;
+    if ($view['shelf'] !== '') {
+        $displayItems = array_values(array_filter($items, function (array $item) use ($view): bool {
+            return $view['shelf'] === 'unassigned'
+                ? $item['shelf'] === ''
+                : $item['shelf'] === $view['shelf'];
+        }));
+    }
+
     $groupView = [
         'by' => $view['by'],
         'then' => $view['then'] === $view['by'] ? 'none' : $view['then'],
         'order' => $view['order'],
         'tags' => collection_chosen_tags($view['tags']),
     ];
-    $groups = collection_build_groups($items, $groupView);
+    $groups = collection_build_groups($displayItems, $groupView);
 
     return [
         'view' => $view,
         'target_label' => collection_target_label($targetMode, $minPerCount, $slotBudget, $maxCount),
         'groups' => $groups,
+        'filtered_count' => count($displayItems),
         'coverage' => $coverage,
+        'context_matrix' => $contextMatrix,
         'play_shares' => $playShares,
         'pareto' => $pareto,
         'to_acquire' => [
@@ -474,6 +535,77 @@ function collection_build_groups(array $items, array $view): array
     return $groups;
 }
 
+/** Internal. Collapse collection items and >=2p play history into the 5 table bands by role. */
+function collection_context_matrix(array $items, array $plays_by_player_count): array
+{
+    $bands = collection_plan_table_bands();
+    $bandPlays = array_fill(0, count($bands), 0);
+    $totalPlays = 0;
+    foreach ($plays_by_player_count as $playerCount => $uses) {
+        $p = (int) $playerCount;
+        $u = max(0, (int) $uses);
+        if ($p < 2 || $u === 0) {
+            continue;
+        }
+        $totalPlays += $u;
+        foreach ($bands as $i => $band) {
+            if ($p >= $band['min'] && ($band['max'] === null || $p <= $band['max'])) {
+                $bandPlays[$i] += $u;
+                break;
+            }
+        }
+    }
+
+    $rows = [];
+    foreach ($bands as $i => $band) {
+        $total = 0;
+        $front = 0;
+        $casual = 0;
+        $main = 0;
+        $other = 0;
+        foreach ($items as $item) {
+            $matches = false;
+            foreach (item_sweet_spot_counts($item) as $n) {
+                if ($n >= $band['min'] && ($band['max'] === null || $n <= $band['max'])) {
+                    $matches = true;
+                    break;
+                }
+            }
+            if (!$matches) {
+                continue;
+            }
+            $total++;
+            if (($item['shelf'] ?? '') === 'front') {
+                $front++;
+            }
+            $tagsLower = array_map(fn ($t): string => mb_strtolower(trim((string) $t)), (array) ($item['tags'] ?? []));
+            $hasCasual = in_array('casual', $tagsLower, true);
+            $hasMain = in_array('main', $tagsLower, true);
+            if ($hasCasual) {
+                $casual++;
+            }
+            if ($hasMain) {
+                $main++;
+            }
+            if (!$hasCasual && !$hasMain) {
+                $other++;
+            }
+        }
+        $rows[] = [
+            'key' => $band['key'],
+            'label' => $band['label'],
+            'total' => $total,
+            'front' => $front,
+            'casual' => $casual,
+            'main' => $main,
+            'other' => $other,
+            'play_count' => $bandPlays[$i],
+            'play_share' => $totalPlays > 0 ? round(100.0 * $bandPlays[$i] / $totalPlays, 1) : 0.0,
+        ];
+    }
+    return $rows;
+}
+
 /** Internal. Split items in title order into groups by one dimension. */
 function collection_split_items(array $items, string $by, array $view, bool $is_sub): array
 {
@@ -494,18 +626,18 @@ function collection_split_items(array $items, string $by, array $view, bool $is_
             $groups[$sort]['items'][] = $item;
         }
     }
-    if ($by === 'players' && $view['order'] === 'desc') {
+    if (($by === 'players' || $by === 'band') && $view['order'] === 'desc') {
         krsort($groups, SORT_NUMERIC);
-    } elseif ($by === 'players') {
+    } elseif ($by === 'players' || $by === 'band' || $by === 'shelf') {
         ksort($groups, SORT_NUMERIC);
     } else {
         ksort($groups, SORT_STRING);
     }
     $groups = array_values($groups);
-    if ($missing !== [] && $is_sub && $by !== 'players') {
+    if ($missing !== [] && $is_sub && $by !== 'players' && $by !== 'band') {
         array_unshift($groups, ['label' => '', 'items' => $missing]);
     } elseif ($missing !== []) {
-        $label = $is_sub ? '' : ($by === 'players' ? 'No sweet spot' : 'Untagged');
+        $label = $is_sub ? '' : (($by === 'players' || $by === 'band') ? 'No sweet spot' : ($by === 'shelf' ? 'Unassigned' : 'Untagged'));
         $groups[] = ['label' => $label, 'items' => $missing];
     }
     return $groups;
@@ -520,6 +652,25 @@ function collection_item_keys(array $item, string $by, array $chosen_tags): arra
             $keys[$n] = $n . ($n === 1 ? ' player' : ' players');
         }
         return $keys;
+    }
+    if ($by === 'band') {
+        $keys = [];
+        $counts = item_sweet_spot_counts($item);
+        foreach (collection_plan_table_bands() as $i => $band) {
+            foreach ($counts as $n) {
+                if ($n >= $band['min'] && ($band['max'] === null || $n <= $band['max'])) {
+                    $keys[$i] = $band['label'];
+                    break;
+                }
+            }
+        }
+        return $keys;
+    }
+    if ($by === 'shelf') {
+        $shelf = (string) ($item['shelf'] ?? '');
+        $order = ['front' => 0, 'bench' => 1, 'exception' => 2];
+        $labels = collection_plan_shelves();
+        return isset($order[$shelf]) ? [$order[$shelf] => $labels[$shelf]] : [];
     }
     $keys = [];
     foreach ((array) ($item['tags'] ?? []) as $value) {
@@ -583,6 +734,11 @@ function collection_item_line(array $item): string
     $time = item_play_time($item);
     if ($time !== '') {
         $parts[] = ', ' . $time;
+    }
+    $shelf = (string) ($item['shelf'] ?? '');
+    $shelves = collection_plan_shelves();
+    if ($shelf !== '' && isset($shelves[$shelf])) {
+        $parts[] = ', ' . $shelves[$shelf];
     }
     $note = trim((string) ($item['note'] ?? ''));
     if ($note !== '') {

@@ -197,13 +197,90 @@ final class CollectionPlanTest extends TestCase
             'by' => 'players',
             'then' => 'none',
             'tags' => 'Casual, Main, casual',
+            'shelf' => 'front',
             'play_since' => '2026-02-30',
             'order' => 'sideways',
         ]);
 
         $this->assertSame('tag', $view['then']);
         $this->assertSame('casual, main', $view['tags']);
+        $this->assertSame('front', $view['shelf']);
         $this->assertSame('', $view['play_since']);
         $this->assertSame('asc', $view['order']);
+    }
+
+    public function test_context_matrix_and_band_grouping_collapse_player_counts_and_track_roles(): void
+    {
+        $items = [
+            [
+                'id' => 1, 'Title' => 'Chess', 'MnP' => 2, 'MxP' => 2, 'SS' => '02',
+                'Age' => 6, 'MnT' => 10, 'MxT' => 40, 'is_kept' => true,
+                'is_in_secondary_collection' => false, 'to_get_rid_of' => false,
+                'last_use' => '2026-12-25', 'tags' => ['main'], 'shelf' => 'front', 'note' => '',
+            ],
+            [
+                'id' => 2, 'Title' => 'Hot Streak', 'MnP' => 2, 'MxP' => 9, 'SS' => '05,06',
+                'Age' => 8, 'MnT' => 15, 'MxT' => 30, 'is_kept' => true,
+                'is_in_secondary_collection' => false, 'to_get_rid_of' => false,
+                'last_use' => '2026-10-03', 'tags' => ['casual'], 'shelf' => 'front', 'note' => '',
+            ],
+            [
+                'id' => 3, 'Title' => 'Clocktower', 'MnP' => 7, 'MxP' => 15, 'SS' => '09,10,11,12',
+                'Age' => 14, 'MnT' => 60, 'MxT' => 120, 'is_kept' => true,
+                'is_in_secondary_collection' => true, 'to_get_rid_of' => false,
+                'last_use' => '2026-08-29', 'tags' => ['main'], 'shelf' => 'bench', 'note' => '',
+            ],
+            [
+                'id' => 4, 'Title' => 'Here Fishy', 'MnP' => 2, 'MxP' => 4, 'SS' => '',
+                'Age' => 4, 'MnT' => 10, 'MxT' => 15, 'is_kept' => true,
+                'is_in_secondary_collection' => false, 'to_get_rid_of' => false,
+                'last_use' => '2026-10-03', 'tags' => ['kids'], 'shelf' => 'exception', 'note' => 'kids',
+            ],
+        ];
+        $plays = ['by_player_count' => [1 => 9, 2 => 5, 5 => 2, 6 => 1, 9 => 2], 'by_item' => [1 => 5, 2 => 3, 3 => 2, 4 => 1]];
+
+        $plan = \collection_plan(['name' => 'Matrix', 'items' => $items], $items, $plays, ['by' => 'band', 'shelf' => 'front']);
+        $matrix = array_column($plan['context_matrix'], null, 'key');
+
+        $this->assertSame(['2p', '3p', '4p', '5-6p', '7p+'], array_keys($matrix));
+        // Unique boxes per band: Hot Streak (05,06) counts ONCE in 5-6p; Clocktower (09,10,11,12) counts ONCE in 7p+.
+        $this->assertSame(1, $matrix['2p']['total']);
+        $this->assertSame(1, $matrix['2p']['main']);
+        $this->assertSame(50.0, $matrix['2p']['play_share']);
+        $this->assertSame(1, $matrix['5-6p']['total']);
+        $this->assertSame(1, $matrix['5-6p']['casual']);
+        $this->assertSame(30.0, $matrix['5-6p']['play_share']);
+        $this->assertSame(1, $matrix['7p+']['total']);
+        $this->assertSame(0, $matrix['7p+']['front']);
+        $this->assertSame(20.0, $matrix['7p+']['play_share']);
+
+        // Shelf filter narrows groups/filtered_count/text while preserving full-collection pareto & matrix.
+        $this->assertSame(4, $plan['pareto']['total_boxes']);
+        $this->assertSame(2, $plan['pareto']['front_boxes']);
+        $this->assertSame(1, $plan['pareto']['bench_boxes']);
+        $this->assertSame(1, $plan['pareto']['exception_boxes']);
+        $this->assertTrue($plan['pareto']['has_shelves']);
+        $this->assertSame(2, $plan['filtered_count']);
+        $this->assertSame(['2 players', '5–6 players'], array_column($plan['groups'], 'label'));
+        $this->assertStringContainsString('Front shelf', $plan['text']);
+        $this->assertStringNotContainsString('Clocktower', $plan['text']);
+    }
+
+    public function test_shelf_grouping_orders_front_bench_exception_then_unassigned(): void
+    {
+        $base = [
+            'MnP' => 2, 'MxP' => 4, 'SS' => '02', 'Age' => 8, 'MnT' => 20, 'MxT' => 40,
+            'is_kept' => true, 'is_in_secondary_collection' => false, 'to_get_rid_of' => false,
+            'last_use' => null, 'tags' => [], 'note' => '',
+        ];
+        $items = [
+            ['id' => 1, 'Title' => 'Unset', 'shelf' => ''] + $base,
+            ['id' => 2, 'Title' => 'Grail', 'shelf' => 'exception'] + $base,
+            ['id' => 3, 'Title' => 'Spare', 'shelf' => 'bench'] + $base,
+            ['id' => 4, 'Title' => 'Daily', 'shelf' => 'front'] + $base,
+        ];
+        $plan = \collection_plan(['name' => 'Shelves', 'items' => $items], $items, ['by_player_count' => [], 'by_item' => []], ['by' => 'shelf']);
+
+        $this->assertSame(['Front shelf', 'Bench', 'Exception', 'Unassigned'], array_column($plan['groups'], 'label'));
     }
 }

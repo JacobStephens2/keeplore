@@ -64,7 +64,11 @@ final class CuratedCollections
         }
         $planned = $this->storedItems($id);
         $items = $planned === [] ? [] : array_map(
-            fn (array $item): array => $this->enrichedItem($item, $planned[$item['id']]['note'] ?? ''),
+            fn (array $item): array => $this->enrichedItem(
+                $item,
+                $planned[$item['id']]['note'] ?? '',
+                $planned[$item['id']]['shelf'] ?? ''
+            ),
             $this->items->list(['ids' => array_keys($planned)])
         );
         $row['items'] = $items;
@@ -83,27 +87,21 @@ final class CuratedCollections
         $membership = $this->storedItems($id);
         $collection['is_live_kept'] = false;
         $collection['items'] = [];
-        $toAdd = [];
-        $keptGames = [];
-        foreach ($this->items->list() as $item) {
-            if (isset($membership[$item['id']])) {
-                $collection['items'][] = $this->enrichedItem($item, $membership[$item['id']]['note']);
-            } else {
-                $toAdd[] = [
-                    'id' => (int) $item['id'],
-                    'Title' => $item['Title'],
-                    'facts' => item_play_facts($item, false),
-                    'is_kept' => artifact_is_kept($item),
-                    'is_game' => item_type_is_game($item['type_name'] ?? ''),
-                ];
-            }
-            if ($this->isKeptGame($item, false)) {
-                $keptGames[] = $item;
+        $keptGames = $this->keptGames(false);
+        $keptById = array_column($keptGames, null, 'id');
+        $missingIds = array_values(array_diff(array_keys($membership), array_keys($keptById)));
+        $extraById = $missingIds === [] ? [] : array_column($this->items->list(['ids' => $missingIds]), null, 'id');
+        foreach ($membership as $artifactId => $meta) {
+            $item = $keptById[$artifactId] ?? $extraById[$artifactId] ?? null;
+            if ($item !== null) {
+                $collection['items'][] = $this->enrichedItem($item, $meta['note'], $meta['shelf']);
             }
         }
+        $collection['items'] = collection_sorted_by_title($collection['items']);
+        $toAdd = $this->itemsToAddRows($id);
 
         return $this->plannedPage($collection, $keptGames, $view) + [
-            'remember' => array_intersect_key($view, array_flip(['by', 'then', 'tags', 'order', 'play_since'])),
+            'remember' => array_intersect_key($view, array_flip(['by', 'then', 'tags', 'shelf', 'order', 'play_since'])),
             'items_to_add' => $toAdd,
         ];
     }
@@ -148,10 +146,58 @@ final class CuratedCollections
     /** The owner's kept items whose type counts as a game (per item_type_is_game). */
     public function keptGames(bool $includeToGetRidOf = false): array
     {
+        $gameTypeIds = $this->keptGameTypeIds();
+        if ($gameTypeIds === []) {
+            return [];
+        }
+        $filters = ['kept' => true, 'type_ids' => $gameTypeIds];
+        if (!$includeToGetRidOf) {
+            $filters['to_get_rid_of'] = false;
+        }
         return array_values(array_filter(
-            $this->items->list(['kept' => true]),
+            $this->items->list($filters),
             fn (array $item): bool => $this->isKeptGame($item, $includeToGetRidOf)
         ));
+    }
+
+    private function keptGameTypeIds(): array
+    {
+        $rows = $this->rows(
+            'SELECT DISTINCT t.id, t.objectType
+             FROM games g
+             JOIN types t ON t.id = g.type_id
+             WHERE g.user_id = ? AND COALESCE(g.is_kept, 0) = 1',
+            'i', [$this->userId]
+        );
+        $ids = [];
+        foreach ($rows as $row) {
+            if (item_type_is_game($row['objectType'] ?? '')) {
+                $ids[] = (string) $row['id'];
+            }
+        }
+        return $ids;
+    }
+
+    /** Lightweight picker query for items not yet in a collection (skips use/tag joins). */
+    private function itemsToAddRows(int $collectionId): array
+    {
+        $rows = $this->rows(
+            'SELECT g.id, g.Title, g.MnP, g.MxP, g.SS, g.MnT, g.MxT, g.Age, g.is_kept,
+                t.objectType AS type_name
+             FROM games g
+             LEFT JOIN types t ON t.id = g.type_id
+             LEFT JOIN curated_collection_items ci ON ci.collection_id = ? AND ci.artifact_id = g.id
+             WHERE g.user_id = ? AND ci.artifact_id IS NULL
+             ORDER BY g.Title, g.id',
+            'ii', [$collectionId, $this->userId]
+        );
+        return array_map(fn (array $item): array => [
+            'id' => (int) $item['id'],
+            'Title' => $item['Title'],
+            'facts' => item_play_facts($item, false),
+            'is_kept' => artifact_is_kept($item),
+            'is_game' => item_type_is_game($item['type_name'] ?? ''),
+        ], $rows);
     }
 
     private function isKeptGame(array $item, bool $includeToGetRidOf): bool
@@ -228,20 +274,40 @@ final class CuratedCollections
         return $this->insertItems($collectionId, array_fill_keys($itemIds, ''));
     }
 
-    /** Updates per-item note (<=255 chars) on a collection item. */
+    /** Updates per-item note (<=255 chars) and/or shelf tier on a collection item. */
     public function updateItem(int $collectionId, int $itemId, array $changes): void
     {
         $this->requireCollection($collectionId);
-        if (!array_key_exists('note', $changes)) {
+        $sets = [];
+        $types = '';
+        $params = [];
+        if (array_key_exists('note', $changes)) {
+            $note = trim((string) $changes['note']);
+            if (mb_strlen($note) > 255) {
+                throw new InvalidArgumentException('Keep the note to 255 characters or fewer.');
+            }
+            $sets[] = 'note = ?';
+            $types .= 's';
+            $params[] = $note;
+        }
+        if (array_key_exists('shelf', $changes)) {
+            $shelf = trim((string) $changes['shelf']);
+            if (!array_key_exists($shelf, collection_plan_shelves())) {
+                throw new InvalidArgumentException('Choose a valid shelf tier.');
+            }
+            $sets[] = 'shelf = ?';
+            $types .= 's';
+            $params[] = $shelf;
+        }
+        if ($sets === []) {
             return;
         }
-        $note = trim((string) $changes['note']);
-        if (mb_strlen($note) > 255) {
-            throw new InvalidArgumentException('Keep the note to 255 characters or fewer.');
-        }
+        $types .= 'ii';
+        $params[] = $collectionId;
+        $params[] = $itemId;
         $this->statement(
-            'UPDATE curated_collection_items SET note = ? WHERE collection_id = ? AND artifact_id = ?',
-            'sii', [$note, $collectionId, $itemId]
+            'UPDATE curated_collection_items SET ' . implode(', ', $sets) . ' WHERE collection_id = ? AND artifact_id = ?',
+            $types, $params
         )->close();
     }
 
@@ -433,7 +499,7 @@ final class CuratedCollections
         return $normalized;
     }
 
-    private function enrichedItem(array $item, string $note): array
+    private function enrichedItem(array $item, string $note, string $shelf = ''): array
     {
         $number = fn ($value) => $value === null ? null : (int) $value;
         return [
@@ -451,6 +517,7 @@ final class CuratedCollections
             'to_get_rid_of' => ((int) ($item['to_get_rid_of'] ?? 0)) === 1,
             'last_use' => $item['last_use'] ?? null,
             'tags' => (array) ($item['tags'] ?? []),
+            'shelf' => $shelf,
             'note' => $note,
         ];
     }
@@ -458,7 +525,7 @@ final class CuratedCollections
     private function storedItems(int $collectionId): array
     {
         return array_column($this->rows(
-            'SELECT artifact_id, note FROM curated_collection_items WHERE collection_id = ?',
+            'SELECT artifact_id, shelf, note FROM curated_collection_items WHERE collection_id = ?',
             'i', [$collectionId]
         ), null, 'artifact_id');
     }

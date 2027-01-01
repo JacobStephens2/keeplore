@@ -15,7 +15,7 @@ $view = $plan['view'];
 $page_title = 'My Kept Collection';
 include(SHARED_PATH . '/header.php');
 ?>
-<link rel="stylesheet" href="<?php echo url_for('/collections/collections.css?v=1'); ?>">
+<link rel="stylesheet" href="<?php echo url_for('/collections/collections.css?v=2'); ?>">
 <main class="collection-page" data-collection-key="kept">
     <header class="page-header">
         <p class="section-label"><a href="<?php echo url_for('/collections/index.php'); ?>">Collections</a></p>
@@ -75,6 +75,7 @@ include(SHARED_PATH . '/header.php');
 
     <?php collection_render_metrics($plan['pareto'], $view['play_since']); ?>
     <?php collection_render_balance_table($plan); ?>
+    <?php collection_render_context_matrix($plan); ?>
 
     <section class="collection-section" aria-label="Save snapshot">
         <form class="collection-snapshot-form" method="post" action="<?php echo url_for('/collections/index.php'); ?>">

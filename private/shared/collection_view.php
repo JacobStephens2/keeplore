@@ -33,7 +33,65 @@ function collection_render_metrics(array $pareto, string $playSince): void
             <strong><?php echo number_format($pareto['plays_per_kept_box'], 2); ?></strong>
             <small><?php echo h($windowLabel); ?></small>
         </div>
+        <?php if (!empty($pareto['has_shelves'])) { ?>
+            <div class="collection-metric">
+                <span class="collection-metric-label">Front shelf</span>
+                <strong><?php echo number_format($pareto['front_boxes']); ?></strong>
+                <small><?php echo number_format($pareto['bench_boxes']); ?> bench &middot; <?php echo number_format($pareto['exception_boxes']); ?> exception</small>
+            </div>
+        <?php } ?>
     </section>
+    <?php
+}
+
+function collection_render_context_matrix(array $plan): void
+{
+    $matrix = $plan['context_matrix'] ?? [];
+    if ($matrix === []) {
+        return;
+    }
+    $hasShelves = !empty($plan['pareto']['has_shelves']);
+    $maxPlayShare = max(1.0, ...array_column($matrix, 'play_share'));
+    ?>
+    <details class="collection-section" data-fold="context-matrix" open>
+        <summary><h2>Play-context matrix (2p&ndash;7p+)</h2></summary>
+        <p class="menu-support">
+            Collapses individual counts into 5 table bands by role contrast (<code>casual</code> vs <code>main</code> tags) to reduce choice-set complexity when picking a game.
+        </p>
+        <div class="collection-balance-wrap">
+            <table class="collection-balance">
+                <thead>
+                    <tr>
+                        <th>Band</th>
+                        <th class="num">Boxes</th>
+                        <?php if ($hasShelves) { ?><th class="num">Front</th><?php } ?>
+                        <th class="num">Casual</th>
+                        <th class="num">Main</th>
+                        <th class="num">Other</th>
+                        <th class="num">Your plays</th>
+                        <th class="collection-bar-cell">Play share</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php foreach ($matrix as $row) { ?>
+                        <tr>
+                            <td><?php echo h($row['label']); ?></td>
+                            <td class="num"><?php echo $row['total']; ?></td>
+                            <?php if ($hasShelves) { ?><td class="num"><?php echo $row['front']; ?></td><?php } ?>
+                            <td class="num"><?php echo $row['casual']; ?></td>
+                            <td class="num"><?php echo $row['main']; ?></td>
+                            <td class="num"><?php echo $row['other']; ?></td>
+                            <td class="num"><?php echo $row['play_count']; ?> (<?php echo number_format($row['play_share'], 1); ?>%)</td>
+                            <td class="collection-bar-cell">
+                                <?php $barWidth = $maxPlayShare > 0 ? round(100 * $row['play_share'] / $maxPlayShare, 1) : 0; ?>
+                                <div class="collection-bar" style="width:<?php echo $barWidth; ?>%"></div>
+                            </td>
+                        </tr>
+                    <?php } ?>
+                </tbody>
+            </table>
+        </div>
+    </details>
     <?php
 }
 
@@ -97,8 +155,9 @@ function collection_render_balance_table(array $plan): void
     <?php
 }
 
-function collection_render_groups(array $groups, ?int $collectionId, bool $byTag): void
+function collection_render_groups(array $groups, ?int $collectionId, bool $byTag, bool $byShelf = false): void
 {
+    $shelves = collection_plan_shelves();
     foreach ($groups as $group) {
         ?>
         <div class="collection-group">
@@ -121,6 +180,10 @@ function collection_render_groups(array $groups, ?int $collectionId, bool $byTag
                                 } elseif ($best !== '') {
                                     $details[] = 'best ' . $best;
                                 }
+                                $time = item_play_time($item);
+                                if ($time !== '') {
+                                    $details[] = $time;
+                                }
                                 if ($item['plays_in_window'] > 0) {
                                     $details[] = $item['plays_in_window'] . ($item['plays_in_window'] === 1 ? ' play' : ' plays');
                                 }
@@ -129,6 +192,7 @@ function collection_render_groups(array $groups, ?int $collectionId, bool $byTag
                                 }
                                 echo $details ? ', ' . h(implode(', ', $details)) : '';
                                 ?>
+                                <?php if (!$byShelf && ($item['shelf'] ?? '') !== '' && isset($shelves[$item['shelf']])) { ?><span class="collection-badge collection-badge-shelf"><?php echo h($shelves[$item['shelf']]); ?></span><?php } ?>
                                 <?php if (empty($item['is_kept'])) { ?><span class="collection-badge">Not kept</span><?php } ?>
                                 <?php if (!empty($item['is_in_secondary_collection'])) { ?><span class="collection-badge collection-badge-dashed">Secondary</span><?php } ?>
                                 <?php if (!empty($item['to_get_rid_of'])) { ?><span class="collection-badge">To get rid of</span><?php } ?>
