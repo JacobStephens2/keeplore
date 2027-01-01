@@ -15,7 +15,7 @@ $view = $plan['view'];
 $page_title = 'My Kept Collection';
 include(SHARED_PATH . '/header.php');
 ?>
-<link rel="stylesheet" href="<?php echo url_for('/collections/collections.css?v=4'); ?>">
+<link rel="stylesheet" href="<?php echo url_for('/collections/collections.css?v=5'); ?>">
 <main class="collection-page" data-collection-key="kept">
     <header class="page-header">
         <p class="section-label"><a href="<?php echo url_for('/collections/index.php'); ?>">Collections</a></p>
@@ -100,5 +100,5 @@ include(SHARED_PATH . '/header.php');
         <span class="menu-support" aria-live="polite"></span>
     </details>
 </main>
-<script type="module" src="<?php echo url_for('/collections/collections.js?v=2'); ?>"></script>
+<script type="module" src="<?php echo url_for('/collections/collections.js?v=3'); ?>"></script>
 <?php include(SHARED_PATH . '/footer.php'); ?>
